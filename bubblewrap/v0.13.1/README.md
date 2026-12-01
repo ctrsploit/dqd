@@ -39,27 +39,50 @@ As root (privileged mode):
 
 ```shell
 [root@bubblewrap-0-13-1 ~]# bwrap --ro-bind / / --proc /proc --dev /dev --share-net sh -c 'id; grep CapEff /proc/self/status'
-<!-- VERIFY -->
+uid=0(root) gid=0(root) groups=0(root)
+CapEff:	000001ffffffffff
 ```
 
 As a plain user (unprivileged mode — the mode flatpak and most CVEs assume):
 
 ```shell
 [user@bubblewrap-0-13-1 ~]$ su - user
-<!-- VERIFY -->
+uid=1000(user) gid=1000(user) groups=1000(user)
 [user@bubblewrap-0-13-1 ~]$ bwrap --ro-bind / / --proc /proc --dev /dev --share-net sh -c 'id; grep CapEff /proc/self/status'
-<!-- VERIFY -->
+uid=1000(user) gid=1000(user) groups=1000(user)
+CapEff:	0000000000000000
 ```
 
 ### versions
 
 ```shell
 [root@bubblewrap-0-13-1 ~]# bwrap --version
-<!-- VERIFY -->
+bubblewrap 0.13.1
 [root@bubblewrap-0-13-1 ~]# cat /etc/os-release
-<!-- VERIFY -->
+NAME="Fedora Linux"
+VERSION="45 (Container Image)"
+RELEASE_TYPE=stable
+ID=fedora
+VERSION_ID=45
+VERSION_CODENAME=""
+PRETTY_NAME="Fedora Linux 45 (Container Image)"
+ANSI_COLOR="0;38;2;60;110;180"
+LOGO=fedora-logo-icon
+CPE_NAME="cpe:/o:fedoraproject:fedora:45"
+DEFAULT_HOSTNAME="fedora"
+HOME_URL="https://fedoraproject.org/"
+DOCUMENTATION_URL="https://docs.fedoraproject.org/en-US/fedora/f45/"
+SUPPORT_URL="https://ask.fedoraproject.org/"
+BUG_REPORT_URL="https://bugzilla.redhat.com/"
+REDHAT_BUGZILLA_PRODUCT="Fedora"
+REDHAT_BUGZILLA_PRODUCT_VERSION=45
+REDHAT_SUPPORT_PRODUCT="Fedora"
+REDHAT_SUPPORT_PRODUCT_VERSION=45
+SUPPORT_END=2027-12-08
+VARIANT="Container Image"
+VARIANT_ID=container
 [root@bubblewrap-0-13-1 ~]# uname -a
-<!-- VERIFY -->
+Linux bubblewrap-0-13-1 7.3.6-300.fc45.x86_64 #1 SMP PREEMPT_DYNAMIC Mon Nov 23 18:24:22 UTC 2026 x86_64 GNU/Linux
 ```
 
 ## build
