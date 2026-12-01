@@ -535,6 +535,12 @@ remote config differs for ubuntu/24.04 (embedded f365dfeb, remote a1994be)
 |-----|
 | [kata-v4.3.1](./kata/v4.3.1/) |
 
+### bubblewrap
+
+| image |
+|-----|
+| [bubblewrap-v0.13.1](./bubblewrap/v0.13.1/) |
+
 ### podman
 
 | image |
