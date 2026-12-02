@@ -1507,3 +1507,6 @@ Host dqd-cve-2026-64564-fix
 
 Host dqd-bubblewrap-v0.13.1
     Port 13200
+
+Host dqd-bubblewrap-v0.8.0
+    Port 13080
