@@ -20,6 +20,25 @@
       "compose_hash": "sha256:ff1e50fb93fa0d66b363373451ae7418a2067f84cf7825a191b18e72365495ce"
     },
     {
+      "path": "bubblewrap/v0.8.0",
+      "has_compose": true,
+      "image": "ghcr.io/ctrsploit/bubblewrap-v0.8.0:v0.1.0",
+      "env_image": "bubblewrap-v0.8.0",
+      "env_version": "v0.1.0",
+      "ports": [
+        "13080:22"
+      ],
+      "ssh_port": "13080",
+      "ssh_user": "root",
+      "ssh_password": "root",
+      "project": "bubblewrap-0-8-0",
+      "has_kvm": true,
+      "services": [
+        "vm"
+      ],
+      "compose_hash": "sha256:a6bd6b6f7727097a8dfae6673161a4f0b19c9cb86b45b4372ff136e6db3e60d9"
+    },
+    {
       "path": "buildkit/v0.10.0",
       "has_compose": true,
       "image": "ghcr.io/ctrsploit/buildkit-v0.10.0:v0.1.0",

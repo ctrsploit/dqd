@@ -540,6 +540,7 @@ remote config differs for ubuntu/24.04 (embedded f365dfeb, remote a1994be)
 | image |
 |-----|
 | [bubblewrap-v0.13.1](./bubblewrap/v0.13.1/) |
+| [bubblewrap-v0.8.0](./bubblewrap/v0.8.0/) |
 
 ### podman
 

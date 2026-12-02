@@ -1,0 +1,7 @@
+services:
+  vm:
+    image: ghcr.io/ctrsploit/bubblewrap-v0.8.0:v0.1.0
+    ports:
+        - "13080:22"
+    tty: true
+    stdin_open: true
