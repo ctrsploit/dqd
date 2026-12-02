@@ -42,27 +42,37 @@ As root (privileged mode):
 
 ```shell
 [root@bubblewrap-0-8-0 ~]# bwrap --ro-bind / / --proc /proc --dev /dev --share-net sh -c 'id; grep CapEff /proc/self/status'
-<!-- VERIFY -->
+uid=0(root) gid=0(root) groups=0(root)
+CapEff:	000001ffffffffff
 ```
 
 As a plain user (unprivileged mode — the mode flatpak and most CVEs assume):
 
 ```shell
 [root@bubblewrap-0-8-0 ~]# su - user
-<!-- VERIFY -->
+uid=1000(user) gid=1000(user) groups=1000(user)
 [user@bubblewrap-0-8-0 ~]$ bwrap --ro-bind / / --proc /proc --dev /dev --share-net sh -c 'id; grep CapEff /proc/self/status'
-<!-- VERIFY -->
+uid=1000(user) gid=1000(user) groups=1000(user)
+CapEff:	0000000000000000
 ```
 
 ### versions
 
 ```shell
 [root@bubblewrap-0-8-0 ~]# bwrap --version
-<!-- VERIFY -->
+bubblewrap 0.8.0
 [root@bubblewrap-0-8-0 ~]# cat /etc/os-release
-<!-- VERIFY -->
+PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
+NAME="Debian GNU/Linux"
+VERSION_ID="12"
+VERSION="12 (bookworm)"
+VERSION_CODENAME=bookworm
+ID=debian
+HOME_URL="https://www.debian.org/"
+SUPPORT_URL="https://www.debian.org/support"
+BUG_REPORT_URL="https://bugs.debian.org/"
 [root@bubblewrap-0-8-0 ~]# uname -a
-<!-- VERIFY -->
+Linux bubblewrap-0-8-0 6.1.0-57-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.1.192-3 (2026-11-26) x86_64 GNU/Linux
 ```
 
 ## build
