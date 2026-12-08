@@ -1513,3 +1513,6 @@ Host dqd-bubblewrap-v0.8.0
 
 Host dqd-docker-v29.1.0
     Port 29101
+
+Host dqd-nvidia-container-toolkit-v1.20.2-docker-v29.1.0
+    Port 12013
