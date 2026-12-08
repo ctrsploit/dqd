@@ -465,6 +465,7 @@ remote config differs for ubuntu/24.04 (embedded f365dfeb, remote a1994be)
 | [docker-v29.5.0](./docker/v29.5.0/) |
 | [docker-v29.4.1](./docker/v29.4.1/) |
 | [docker-v29.4.1-debian](./docker/v29.4.1-debian/) |
+| [docker-v29.1.0](./docker/v29.1.0/) |
 | [docker-v28.3.2](./docker/v28.3.2/) |
 | [docker-v28.3.2-cron](./docker/v28.3.2-cron/) |
 | [docker-v28.2.2](./docker/v28.2.2/) |
