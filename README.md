@@ -97,6 +97,7 @@ remote config differs for ubuntu/24.04 (embedded f365dfeb, remote a1994be)
 
 | image |
 |-----|
+| [cve-2026-124275](./vul/cve-2026-124275/) |
 | [cve-2026-122192](./vul/cve-2026-122192/) |
 | [cve-2026-99999/kernel-6.12.107-debian](./vul/cve-2026-99999/kernel-6.12.107-debian/) |
 | [cve-2026-64564](./vul/cve-2026-64564/) |
