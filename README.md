@@ -165,6 +165,7 @@ remote config differs for ubuntu/24.04 (embedded f365dfeb, remote a1994be)
 
 | image |
 |-----|
+| [ubuntu-26.04](./ubuntu/26.04/) |
 | [ubuntu-24.04](./ubuntu/24.04/) |
 | [ubuntu-22.04](./ubuntu/22.04/) |
 | [ubuntu-22.04-dbg](./ubuntu/22.04-dbg/) |
