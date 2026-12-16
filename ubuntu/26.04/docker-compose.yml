@@ -1,0 +1,7 @@
+services:
+  vm:
+    image: ghcr.io/ctrsploit/ubuntu-26.04:v0.1.0
+    ports:
+        - "26040:22"
+    tty: true
+    stdin_open: true

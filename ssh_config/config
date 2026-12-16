@@ -1519,3 +1519,6 @@ Host dqd-nvidia-container-toolkit-v1.20.2-docker-v29.1.0
 
 Host dqd-cve-2026-124275
     Port 24275
+
+Host dqd-ubuntu-26.04
+    Port 26040

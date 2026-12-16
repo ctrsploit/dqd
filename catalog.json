@@ -8910,6 +8910,25 @@
       "compose_hash": "sha256:fc348688ff9ad2526513537d8623e0405a87cb7e1ae9280de3f024f8722c5920"
     },
     {
+      "path": "ubuntu/26.04",
+      "has_compose": true,
+      "image": "ghcr.io/ctrsploit/ubuntu-26.04:v0.1.0",
+      "env_image": "ubuntu-26.04",
+      "env_version": "v0.1.0",
+      "ports": [
+        "26040:22"
+      ],
+      "ssh_port": "26040",
+      "ssh_user": "root",
+      "ssh_password": "root",
+      "project": "ubuntu-26-04",
+      "has_kvm": true,
+      "services": [
+        "vm"
+      ],
+      "compose_hash": "sha256:46c1dc3ee4caeec8d06dd58479a7c16de98521d016ab5026deeeeadb7abdaade"
+    },
+    {
       "path": "vul/cve-2016-8867",
       "has_compose": true,
       "image": "ghcr.io/ctrsploit/cve-2016-8867:v0.1.0",
