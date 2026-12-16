@@ -9489,6 +9489,25 @@
       "compose_hash": "sha256:d9f4fcd9a933ad6116c74f3cfdc13035a7516b286e7d783ae268a147c08f6bc2"
     },
     {
+      "path": "vul/cve-2026-143204",
+      "has_compose": true,
+      "image": "ghcr.io/ctrsploit/cve-2026-143204:v0.1.0",
+      "env_image": "cve-2026-143204",
+      "env_version": "v0.1.0",
+      "ports": [
+        "43204:22"
+      ],
+      "ssh_port": "43204",
+      "ssh_user": "root",
+      "ssh_password": "root",
+      "project": "cve-2026-143204",
+      "has_kvm": true,
+      "services": [
+        "vm"
+      ],
+      "compose_hash": "sha256:e844440ce7d3a97c4b3b8220b5f63404e10aa5f40a4f41b9b4b9c325494493fd"
+    },
+    {
       "path": "vul/cve-2026-23111/kernel-5.15.0-173",
       "has_compose": true,
       "image": "ghcr.io/ctrsploit/cve-2026-23111_5.15.0-173:v0.1.1",
