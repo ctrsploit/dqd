@@ -1522,3 +1522,6 @@ Host dqd-cve-2026-124275
 
 Host dqd-ubuntu-26.04
     Port 26040
+
+Host dqd-cve-2026-143204
+    Port 43204
