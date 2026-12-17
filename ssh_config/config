@@ -1525,3 +1525,6 @@ Host dqd-ubuntu-26.04
 
 Host dqd-cve-2026-143204
     Port 43204
+
+Host dqd-cve-2026-143204-fix
+    Port 43205
