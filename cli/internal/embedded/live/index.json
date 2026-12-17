@@ -1,5 +1,5 @@
 {
-  "commit": "597df7e7fac193baaa72aadd3a4bb217abe5f22d",
+  "commit": "fc03ae3353829e5d5dde1d3aa35a84a0235b36ae",
   "envs": [
     {
       "path": "bubblewrap/v0.13.1",
@@ -3343,6 +3343,25 @@
         "vm"
       ],
       "compose_hash": "sha256:40d2612912a5dbef1144aee16d0168a016d4ab3da980d21398f5ae5f68bc0791"
+    },
+    {
+      "path": "docker/v29.10.2",
+      "has_compose": true,
+      "image": "ghcr.io/ctrsploit/docker-v29.10.2:v0.1.0",
+      "env_image": "docker-v29.10.2",
+      "env_version": "v0.1.0",
+      "ports": [
+        "29102:22"
+      ],
+      "ssh_port": "29102",
+      "ssh_user": "root",
+      "ssh_password": "root",
+      "project": "docker-29-10-2",
+      "has_kvm": true,
+      "services": [
+        "vm"
+      ],
+      "compose_hash": "sha256:80a70e193e9c6515d0bb9389fd7ca6e8c4319cc9d7f2680070b73053132fa0c7"
     },
     {
       "path": "docker/v29.4.1-debian",

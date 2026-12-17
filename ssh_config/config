@@ -1528,3 +1528,6 @@ Host dqd-cve-2026-143204
 
 Host dqd-cve-2026-143204-fix
     Port 43205
+
+Host dqd-docker-v29.10.2
+    Port 29102
