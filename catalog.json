@@ -9529,9 +9529,9 @@
     {
       "path": "vul/cve-2026-143204",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2026-143204:v0.1.0",
+      "image": "ghcr.io/ctrsploit/cve-2026-143204:v0.2.0",
       "env_image": "cve-2026-143204",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "43204:22"
       ],
@@ -9543,7 +9543,7 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:e844440ce7d3a97c4b3b8220b5f63404e10aa5f40a4f41b9b4b9c325494493fd"
+      "compose_hash": "sha256:8c4056ce11a6d2200cadf8f6adb5bf411fefa440cafa5553e378618e0bb5d6dd"
     },
     {
       "path": "vul/cve-2026-23111/kernel-5.15.0-173",
