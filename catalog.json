@@ -9510,9 +9510,9 @@
     {
       "path": "vul/cve-2026-143204-fix",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2026-143204-fix:v0.1.0",
+      "image": "ghcr.io/ctrsploit/cve-2026-143204-fix:v0.2.0",
       "env_image": "cve-2026-143204-fix",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "43205:22"
       ],
@@ -9524,7 +9524,7 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:f3f7d32c16fc8b6a4f36a78d0c474c6f7be4de2f36bb87e25182e78f7dc28e81"
+      "compose_hash": "sha256:7c5d640b9d43ddb38bcb1f58a80131f0591640e195b508d19f46845cfdebe7f0"
     },
     {
       "path": "vul/cve-2026-143204",
