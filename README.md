@@ -552,6 +552,7 @@ remote config differs for ubuntu/24.04 (embedded f365dfeb, remote a1994be)
 
 | image |
 |-----|
+| [podman-v6.2.1](./podman/v6.2.1/) |
 | [podman-v6.1.4](./podman/v6.1.4/) |
 | [podman-v6.1.4-runc-v1.5.2](./podman/v6.1.4-runc-v1.5.2/) |
 | [podman-v5.5.1](./podman/v5.5.1/) |
