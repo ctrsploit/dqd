@@ -1,5 +1,5 @@
 {
-  "commit": "d6397783bd5e53b53b47dca01d1ea8db14e50f8e",
+  "commit": "cca1cdda06f1f1515d13e2a2c765c238b44b9356",
   "envs": [
     {
       "path": "bubblewrap/v0.13.1",
@@ -7086,6 +7086,25 @@
         "vm"
       ],
       "compose_hash": "sha256:79efff41091a9e1d83c00705677b7a6fc7e02abd8c6906928d440ddbc2bcc637"
+    },
+    {
+      "path": "podman/v6.2.1",
+      "has_compose": true,
+      "image": "ghcr.io/ctrsploit/podman-v6.2.1:v0.1.0",
+      "env_image": "podman-v6.2.1",
+      "env_version": "v0.1.0",
+      "ports": [
+        "62100:22"
+      ],
+      "ssh_port": "62100",
+      "ssh_user": "root",
+      "ssh_password": "root",
+      "project": "podman-6-2-1",
+      "has_kvm": true,
+      "services": [
+        "vm"
+      ],
+      "compose_hash": "sha256:025f18b690e010b3238681f353756318a9e732dfb11fa98a633f0f45522fc3c3"
     },
     {
       "path": "runc/centos-stream9-v1.2.0-selinux",

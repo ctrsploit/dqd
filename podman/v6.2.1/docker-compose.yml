@@ -1,0 +1,7 @@
+services:
+  vm:
+    image: ghcr.io/ctrsploit/podman-v6.2.1:v0.1.0
+    ports:
+        - "62100:22"
+    tty: true
+    stdin_open: true
