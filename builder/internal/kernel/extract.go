@@ -189,6 +189,7 @@ func ExtractFromTree(
 	diskOpts := disk.Options{
 		EROFSProfile: caps.FS.EROFSProfile,
 		SquashFSComp: PickSquashFSComp(caps.FS.SquashFSComp),
+		UUIDSeed:     "dqd-modules:" + kver,
 	}
 	modsRes, err := disk.BuildFromTarStream(ctx, modFmt, diskOpts, modsImgPath, func(w io.Writer) error {
 		return tree.WriteSubtreeTar(layers, tempDir, modRoot, w)

@@ -25,6 +25,11 @@ type Options struct {
 	// SquashFSComp selects the SquashFS compressor ("lz4", "gzip", "xz", "zstd").
 	// Defaults to "lz4".
 	SquashFSComp string
+
+	// UUIDSeed derives a deterministic non-null RFC 4122 filesystem UUID for
+	// reproducible EROFS images while keeping distinct layers uniquely identified
+	// for overlayfs xino.
+	UUIDSeed string
 }
 
 // BuildResult summarizes a generated read-only block image on disk.
@@ -71,11 +76,16 @@ func BuildFromTarStream(
 		// Lock to Linux 5.4 baseline features: 4 KiB blocks, lz4/lz4hc (or
 		// uncompressed when kernel lacks CONFIG_EROFS_FS_ZIP), deterministic
 		// timestamp 0, full PAX xattrs, no 5.16+/6.x extensions.
+		seed := opts.UUIDSeed
+		if seed == "" {
+			seed = "dqd-erofs:" + filepath.Base(outPath)
+		}
 		erofsArgs := []string{
 			"--tar=f",
 			"-b", "4096",
 			"-T", "0",
 			"--all-time",
+			"-U", deterministicUUID(seed),
 		}
 		switch opts.EROFSProfile {
 		case spec.EROFSProfile54Uncompressed:
@@ -97,6 +107,7 @@ func BuildFromTarStream(
 			"-b", "131072",
 			"-xattrs",
 			"-mkfs-time", "0",
+			"-root-time", "0",
 			"-force",
 			"-quiet",
 			"-no-progress",
@@ -159,4 +170,13 @@ func FileDigest(p string) (int64, string, error) {
 		return 0, "", fmt.Errorf("hash %s: %w", p, err)
 	}
 	return n, "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func deterministicUUID(seed string) string {
+	sum := sha256.Sum256([]byte(seed))
+	// RFC 4122 version 5 / variant 10xx non-null UUID.
+	sum[6] = (sum[6] & 0x0f) | 0x50
+	sum[8] = (sum[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+		sum[0:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])
 }

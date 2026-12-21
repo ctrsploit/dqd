@@ -1,6 +1,7 @@
 package builder
 
 import (
+	"archive/tar"
 	"context"
 	"errors"
 	"fmt"
@@ -20,6 +21,8 @@ import (
 type BuildRequest struct {
 	OCILayoutDir        string
 	ParentOCILayoutDir  string
+	ParentBundleDir     string // parent v2 bundle dir (vm-manifest.json + layers + kernel) for logical layering
+	KernelBundleDir     string // optional standalone Kernel Bundle override (decouples OS Base from Kernel)
 	Arch                spec.Arch
 	OutDir              string
 	TempDir             string
@@ -29,6 +32,8 @@ type BuildRequest struct {
 	RWDiskFormat        spec.DiskFormat
 	Hostname            string
 	SSHAuthorizedKey    string
+	DataMounts          []spec.DataMount
+	DisableAutoDataMnt  bool
 	SkipGuestInject     bool
 	SkipKernelExtract   bool
 	CrossLayerWhiteouts bool
@@ -46,12 +51,19 @@ type BuildOutput struct {
 }
 
 // Build executes an unprivileged streaming OCI-layout-to-v2-bundle build.
+// When ParentOCILayoutDir and ParentBundleDir are provided, Build slices only
+// the trailing OCI layers (verified by strict diff_ids prefix match), produces
+// an independent read-only delta block image, and inherits parent layers and
+// Kernel Bundle verbatim so shared layers keep identical SHA256 digests.
 func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 	if req.OCILayoutDir == "" {
 		return nil, errors.New("oci layout dir is required")
 	}
 	if req.OutDir == "" {
 		return nil, errors.New("output dir is required")
+	}
+	if (req.ParentOCILayoutDir != "") != (req.ParentBundleDir != "") && !req.SkipKernelExtract {
+		return nil, errors.New("parent-oci-layout and parent-bundle must be set together for incremental builds")
 	}
 	if err := os.MkdirAll(req.OutDir, 0o755); err != nil {
 		return nil, fmt.Errorf("mkdir out dir: %w", err)
@@ -72,7 +84,12 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 		return nil, fmt.Errorf("resolve oci image: %w", err)
 	}
 
-	var parentImg *oci.Image
+	var (
+		parentImg      *oci.Image
+		parentManifest *spec.VMManifest
+		parentKernel   *spec.KernelMeta
+		isIncremental  = req.ParentBundleDir != ""
+	)
 	if req.ParentOCILayoutDir != "" {
 		pLayout, err := oci.OpenLayout(req.ParentOCILayoutDir)
 		if err != nil {
@@ -82,6 +99,31 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 		if err != nil {
 			return nil, fmt.Errorf("resolve parent oci image: %w", err)
 		}
+	}
+	if isIncremental {
+		absOut, err := filepath.Abs(req.OutDir)
+		if err != nil {
+			return nil, fmt.Errorf("resolve out dir: %w", err)
+		}
+		absParent, err := filepath.Abs(req.ParentBundleDir)
+		if err != nil {
+			return nil, fmt.Errorf("resolve parent bundle dir: %w", err)
+		}
+		if absOut == absParent {
+			return nil, errors.New("out dir must not equal parent-bundle dir")
+		}
+		pm, pk, err := loadBundle(req.ParentBundleDir)
+		if err != nil {
+			return nil, fmt.Errorf("load parent bundle: %w", err)
+		}
+		if pm.Arch != img.Arch {
+			return nil, fmt.Errorf("parent bundle arch %q != image arch %q", pm.Arch, img.Arch)
+		}
+		if pm.StorageMode != spec.StorageModeLayeredOverlay {
+			return nil, fmt.Errorf("incremental builds require parent storage_mode %q, got %q", spec.StorageModeLayeredOverlay, pm.StorageMode)
+		}
+		parentManifest = pm
+		parentKernel = pk
 	}
 
 	slicedLayers, parentDiffIDs, err := img.SliceAfterParent(parentImg)
@@ -108,21 +150,55 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 		return nil, fmt.Errorf("merge oci layers: %w", err)
 	}
 
-	// Step 1: Extract Kernel Bundle (unless explicitly skipped).
-	var kRes *kernel.ExtractResult
-	if !req.SkipKernelExtract {
-		// Discover version into a temporary staging dir, then move to kernel/<kver>.
+	// Step 1: Resolve Kernel Bundle (override > inherit from parent > extract from tree).
+	var (
+		kernelMeta   *spec.KernelMeta
+		kernelRef    spec.KernelRef
+		hasKernel    bool
+		kernelSrcDir string
+	)
+	switch {
+	case req.KernelBundleDir != "":
+		km, metaSHA, err := loadKernelBundle(req.KernelBundleDir)
+		if err != nil {
+			return nil, fmt.Errorf("load external kernel bundle: %w", err)
+		}
+		if km.Arch != img.Arch {
+			return nil, fmt.Errorf("external kernel arch %q != image arch %q", km.Arch, img.Arch)
+		}
+		kernelMeta = km
+		kernelSrcDir = req.KernelBundleDir
+		kernelRef = spec.KernelRef{
+			Version:    km.Version,
+			Dir:        "kernel/" + km.Version,
+			MetaSHA256: metaSHA,
+		}
+		hasKernel = true
+		if err := installKernelBundle(kernelSrcDir, filepath.Join(req.OutDir, "kernel", km.Version)); err != nil {
+			return nil, fmt.Errorf("install external kernel bundle: %w", err)
+		}
+
+	case isIncremental:
+		kernelMeta = parentKernel
+		kernelRef = parentManifest.Kernel
+		hasKernel = true
+		srcKDir := filepath.Join(req.ParentBundleDir, filepath.FromSlash(parentManifest.Kernel.Dir))
+		dstKDir := filepath.Join(req.OutDir, filepath.FromSlash(parentManifest.Kernel.Dir))
+		if err := installKernelBundle(srcKDir, dstKDir); err != nil {
+			return nil, fmt.Errorf("inherit parent kernel bundle: %w", err)
+		}
+
+	case !req.SkipKernelExtract:
 		tmpKernelDir, err := os.MkdirTemp(tempDir, "dqd-kernel-stage-*")
 		if err != nil {
 			return nil, fmt.Errorf("create kernel stage dir: %w", err)
 		}
 		defer os.RemoveAll(tmpKernelDir)
 
-		kRes, err = kernel.ExtractFromTree(ctx, tree, openers, img.Arch, tmpKernelDir, tempDir, req.PreferredFormat)
+		kRes, err := kernel.ExtractFromTree(ctx, tree, openers, img.Arch, tmpKernelDir, tempDir, req.PreferredFormat)
 		if err != nil {
 			return nil, fmt.Errorf("extract kernel bundle: %w", err)
 		}
-
 		finalKernelDir := filepath.Join(req.OutDir, "kernel", kRes.Version)
 		_ = os.RemoveAll(finalKernelDir)
 		if err := os.MkdirAll(filepath.Dir(finalKernelDir), 0o755); err != nil {
@@ -131,11 +207,16 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 		if err := moveDir(tmpKernelDir, finalKernelDir); err != nil {
 			return nil, fmt.Errorf("install kernel bundle: %w", err)
 		}
-		kRes.BundleDir = finalKernelDir
-
 		for _, sp := range kRes.StripPaths {
 			tree.StripPath(sp)
 		}
+		kernelMeta = kRes.Meta
+		kernelRef = spec.KernelRef{
+			Version:    kRes.Version,
+			Dir:        "kernel/" + kRes.Version,
+			MetaSHA256: kRes.MetaSHA256,
+		}
+		hasKernel = true
 	}
 
 	// Step 2: Declarative guest configuration injection.
@@ -143,8 +224,42 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 	if img.Arch == spec.ArchARM64 {
 		console = "ttyAMA0"
 	}
-	guestInit := "/sbin/init"
-	if !req.SkipGuestInject {
+	guestSpec := spec.GuestSpec{
+		Init:        "/sbin/init",
+		Console:     console,
+		SSHPort:     22,
+		ReadyProbes: []string{"tcp://127.0.0.1:22"},
+	}
+
+	if isIncremental {
+		guestSpec = parentManifest.Guest
+		if !req.SkipGuestInject {
+			// On delta layers, inherit parent guest config and apply only explicit
+			// delta overrides (plus strip container sentinels if re-introduced).
+			tree.StripPath("/.dockerenv")
+			tree.StripPath("/usr/sbin/policy-rc.d")
+			if req.Hostname != "" {
+				if err := tree.PutFile("/etc/hostname", []byte(req.Hostname+"\n"), 0o644); err != nil {
+					return nil, err
+				}
+				hosts := fmt.Sprintf("127.0.0.1 localhost %s\n::1 localhost ip6-localhost ip6-loopback\n", req.Hostname)
+				if err := tree.PutFile("/etc/hosts", []byte(hosts), 0o644); err != nil {
+					return nil, err
+				}
+			}
+			if req.SSHAuthorizedKey != "" {
+				if err := tree.PutDir("/root", 0o700); err != nil {
+					return nil, err
+				}
+				if err := tree.PutDir("/root/.ssh", 0o700); err != nil {
+					return nil, err
+				}
+				if err := tree.PutFile("/root/.ssh/authorized_keys", []byte(strings.TrimSpace(req.SSHAuthorizedKey)+"\n"), 0o600); err != nil {
+					return nil, err
+				}
+			}
+		}
+	} else if !req.SkipGuestInject {
 		_, detectedInit, err := fsstream.ApplyGuestDefaults(tree, openers, fsstream.GuestInjectConfig{
 			Hostname:         req.Hostname,
 			Console:          console,
@@ -153,19 +268,36 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 		if err != nil {
 			return nil, fmt.Errorf("inject guest defaults: %w", err)
 		}
-		guestInit = detectedInit
+		guestSpec.Init = detectedInit
 	}
 
-	// Step 3: Stream merged VFS directly into read-only block image.
+	// Step 3: Resolve runtime data mounts (inherited + auto-detected empty + explicit).
+	var dataMounts []spec.DataMount
+	if isIncremental {
+		for _, dm := range parentManifest.DataMounts {
+			if dm.Mode == spec.DataMountEmpty && subtreeHasFiles(tree, strings.TrimPrefix(dm.Mountpoint, "/")) {
+				// Child delta populated files inside a directory that was empty in
+				// parent (e.g. K8s seeded /var/lib/containerd); do not shadow them.
+				continue
+			}
+			dataMounts = append(dataMounts, dm)
+		}
+	}
+	if !req.DisableAutoDataMnt && !req.SkipGuestInject {
+		dataMounts = mergeDataMounts(dataMounts, detectEmptyRuntimeDataMounts(tree))
+	}
+	dataMounts = mergeDataMounts(dataMounts, req.DataMounts)
+
+	// Step 4: Stream merged VFS directly into read-only block image.
 	var rootFmt spec.DiskFormat
 	var diskOpts disk.Options
-	if kRes != nil {
-		rootFmt, err = kernel.SelectRootfsFormat(kRes.Meta.Capabilities.FS, req.PreferredFormat)
+	if hasKernel {
+		rootFmt, err = kernel.SelectRootfsFormat(kernelMeta.Capabilities.FS, req.PreferredFormat)
 		if err != nil {
 			return nil, fmt.Errorf("select rootfs format: %w", err)
 		}
-		diskOpts.EROFSProfile = kRes.Meta.Capabilities.FS.EROFSProfile
-		diskOpts.SquashFSComp = kernel.PickSquashFSComp(kRes.Meta.Capabilities.FS.SquashFSComp)
+		diskOpts.EROFSProfile = kernelMeta.Capabilities.FS.EROFSProfile
+		diskOpts.SquashFSComp = kernel.PickSquashFSComp(kernelMeta.Capabilities.FS.SquashFSComp)
 	} else {
 		rootFmt = req.PreferredFormat
 		if rootFmt == "" {
@@ -189,7 +321,32 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 	if err := os.MkdirAll(layersDir, 0o755); err != nil {
 		return nil, fmt.Errorf("mkdir layers dir: %w", err)
 	}
-	tmpLayerPath := filepath.Join(layersDir, ".tmp-layer."+ext)
+
+	// Copy inherited parent layers verbatim into OutDir/layers/ before writing new layer.
+	var allLayers []spec.RootfsLayer
+	if isIncremental {
+		for _, pl := range parentManifest.RootfsLayers {
+			src := filepath.Join(req.ParentBundleDir, filepath.FromSlash(pl.Path))
+			dst := filepath.Join(req.OutDir, filepath.FromSlash(pl.Path))
+			if err := copyFileVerbatim(src, dst); err != nil {
+				return nil, fmt.Errorf("copy parent layer %s: %w", pl.ID, err)
+			}
+			allLayers = append(allLayers, pl)
+		}
+	}
+
+	layerIdx := len(allLayers)
+	layerID := req.LayerID
+	if layerID == "" {
+		if layerIdx == 0 {
+			layerID = "00-base"
+		} else {
+			layerID = fmt.Sprintf("%02d-delta", layerIdx)
+		}
+	}
+	diskOpts.UUIDSeed = "dqd-rootfs:" + layerID
+
+	tmpLayerPath := filepath.Join(layersDir, fmt.Sprintf(".tmp-layer-%02d.%s", layerIdx, ext))
 	diskRes, err := disk.BuildFromTarStream(ctx, rootFmt, diskOpts, tmpLayerPath, func(w io.Writer) error {
 		return tree.WriteTar(openers, tempDir, w)
 	})
@@ -198,7 +355,7 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 	}
 
 	shaHex := strings.TrimPrefix(diskRes.SHA256, "sha256:")
-	layerFilename := fmt.Sprintf("00-%s.%s", shaHex[:12], ext)
+	layerFilename := fmt.Sprintf("%02d-%s.%s", layerIdx, shaHex[:12], ext)
 	finalLayerPath := filepath.Join(layersDir, layerFilename)
 	if err := os.Rename(tmpLayerPath, finalLayerPath); err != nil {
 		return nil, fmt.Errorf("rename layer image: %w", err)
@@ -212,54 +369,47 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 	}
 
 	// Skip vm-manifest.json assembly when building kernel-less synthetic fixtures.
-	if kRes == nil {
+	if !hasKernel {
 		return out, nil
 	}
 
-	layerID := req.LayerID
-	if layerID == "" {
-		layerID = "00-base"
+	allLayers = append(allLayers, spec.RootfsLayer{
+		ID:        layerID,
+		Serial:    spec.LayerSerial(layerIdx),
+		Path:      "layers/" + layerFilename,
+		Format:    diskRes.Format,
+		SizeBytes: diskRes.SizeBytes,
+		SHA256:    diskRes.SHA256,
+	})
+
+	rwDisk := spec.RWDisk{
+		Serial:              spec.RWDiskSerial,
+		SizeMB:              10240,
+		Format:              spec.FormatQCOW2,
+		Ext4DisableFeatures: kernelMeta.Capabilities.FS.Ext4DisableFeatures,
 	}
-	rwSizeMB := req.RWDiskSizeMB
-	if rwSizeMB <= 0 {
-		rwSizeMB = 10240
+	if isIncremental {
+		rwDisk = parentManifest.RWDisk
+		// Always refresh ext4 disable features from the active kernel bundle
+		// (important when swapping to an older kernel via --kernel-bundle).
+		rwDisk.Ext4DisableFeatures = kernelMeta.Capabilities.FS.Ext4DisableFeatures
 	}
-	rwFormat := req.RWDiskFormat
-	if rwFormat == "" {
-		rwFormat = spec.FormatQCOW2
+	if req.RWDiskSizeMB > 0 {
+		rwDisk.SizeMB = req.RWDiskSizeMB
+	}
+	if req.RWDiskFormat != "" {
+		rwDisk.Format = req.RWDiskFormat
 	}
 
 	manifest := &spec.VMManifest{
 		SchemaVersion: spec.CurrentSchemaVersion,
 		Arch:          img.Arch,
 		StorageMode:   spec.StorageModeLayeredOverlay,
-		Kernel: spec.KernelRef{
-			Version:    kRes.Version,
-			Dir:        "kernel/" + kRes.Version,
-			MetaSHA256: kRes.MetaSHA256,
-		},
-		RootfsLayers: []spec.RootfsLayer{
-			{
-				ID:        layerID,
-				Serial:    spec.LayerSerial(0),
-				Path:      "layers/" + layerFilename,
-				Format:    diskRes.Format,
-				SizeBytes: diskRes.SizeBytes,
-				SHA256:    diskRes.SHA256,
-			},
-		},
-		RWDisk: spec.RWDisk{
-			Serial:              spec.RWDiskSerial,
-			SizeMB:              rwSizeMB,
-			Format:              rwFormat,
-			Ext4DisableFeatures: kRes.Meta.Capabilities.FS.Ext4DisableFeatures,
-		},
-		Guest: spec.GuestSpec{
-			Init:        guestInit,
-			Console:     console,
-			SSHPort:     22,
-			ReadyProbes: []string{"tcp://127.0.0.1:22"},
-		},
+		Kernel:        kernelRef,
+		RootfsLayers:  allLayers,
+		RWDisk:        rwDisk,
+		DataMounts:    dataMounts,
+		Guest:         guestSpec,
 		Provenance: spec.Provenance{
 			SourceImageDigest: img.ManifestDigest,
 			ParentDiffIDs:     parentDiffIDs,
@@ -268,7 +418,7 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 		},
 	}
 
-	if err := spec.ValidateCompatibility(manifest, kRes.Meta); err != nil {
+	if err := spec.ValidateCompatibility(manifest, kernelMeta); err != nil {
 		return nil, fmt.Errorf("manifest/kernel compatibility check failed: %w", err)
 	}
 
@@ -283,8 +433,210 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 
 	out.ManifestPath = manifestPath
 	out.Manifest = manifest
-	out.KernelMeta = kRes.Meta
+	out.KernelMeta = kernelMeta
 	return out, nil
+}
+
+// detectEmptyRuntimeDataMounts detects container runtime directories that need
+// non-overlay real ext4 mountpoints when they are empty (never shadowing
+// pre-populated seeded directories such as K8s pre-pulled containerd images).
+func detectEmptyRuntimeDataMounts(tree *fsstream.Tree) []spec.DataMount {
+	candidates := []struct {
+		id         string
+		mountpoint string
+		markers    []string
+	}{
+		{
+			id:         "docker",
+			mountpoint: "/var/lib/docker",
+			markers:    []string{"usr/bin/dockerd", "usr/local/bin/dockerd", "var/lib/docker"},
+		},
+		{
+			id:         "containerd",
+			mountpoint: "/var/lib/containerd",
+			markers:    []string{"usr/bin/containerd", "usr/local/bin/containerd", "var/lib/containerd"},
+		},
+		{
+			id:         "containers",
+			mountpoint: "/var/lib/containers",
+			markers:    []string{"usr/bin/podman", "usr/local/bin/podman", "var/lib/containers"},
+		},
+	}
+
+	var out []spec.DataMount
+	for _, c := range candidates {
+		present := false
+		for _, m := range c.markers {
+			if _, ok := tree.Nodes[m]; ok {
+				present = true
+				break
+			}
+		}
+		if !present {
+			continue
+		}
+		relMP := strings.TrimPrefix(c.mountpoint, "/")
+		if subtreeHasFiles(tree, relMP) {
+			// Non-empty data directory (e.g. seeded K8s containerd) must NOT be shadowed by an empty mount.
+			continue
+		}
+		out = append(out, spec.DataMount{
+			ID:         c.id,
+			Mountpoint: c.mountpoint,
+			Mode:       spec.DataMountEmpty,
+		})
+	}
+	return out
+}
+
+func subtreeHasFiles(tree *fsstream.Tree, relDir string) bool {
+	prefix := relDir + "/"
+	for p, n := range tree.Nodes {
+		if strings.HasPrefix(p, prefix) && n.Typeflag != tar.TypeDir {
+			return true
+		}
+	}
+	return false
+}
+
+func mergeDataMounts(base, extra []spec.DataMount) []spec.DataMount {
+	if len(extra) == 0 {
+		return base
+	}
+	out := append([]spec.DataMount(nil), base...)
+	for _, dm := range extra {
+		replaced := false
+		filtered := out[:0]
+		for _, cur := range out {
+			if cur.Mountpoint == dm.Mountpoint || cur.ID == dm.ID {
+				if !replaced {
+					filtered = append(filtered, dm)
+					replaced = true
+				}
+				continue
+			}
+			filtered = append(filtered, cur)
+		}
+		out = filtered
+		if !replaced {
+			out = append(out, dm)
+		}
+	}
+	return out
+}
+
+func loadBundle(bundleDir string) (*spec.VMManifest, *spec.KernelMeta, error) {
+	mBytes, err := os.ReadFile(filepath.Join(bundleDir, "vm-manifest.json"))
+	if err != nil {
+		return nil, nil, fmt.Errorf("read parent vm-manifest.json: %w", err)
+	}
+	m, err := spec.ParseManifest(mBytes)
+	if err != nil {
+		return nil, nil, err
+	}
+	kDir := filepath.Join(bundleDir, filepath.FromSlash(m.Kernel.Dir))
+	k, _, err := loadKernelBundle(kDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := spec.ValidateCompatibility(m, k); err != nil {
+		return nil, nil, err
+	}
+	return m, k, nil
+}
+
+func loadKernelBundle(kDir string) (*spec.KernelMeta, string, error) {
+	metaPath := filepath.Join(kDir, "kernel-meta.json")
+	metaBytes, err := os.ReadFile(metaPath)
+	if err != nil {
+		return nil, "", fmt.Errorf("read kernel-meta.json: %w", err)
+	}
+	k, err := spec.ParseKernelMeta(metaBytes)
+	if err != nil {
+		return nil, "", err
+	}
+	_, metaSHA, err := disk.FileDigest(metaPath)
+	if err != nil {
+		return nil, "", err
+	}
+	return k, metaSHA, nil
+}
+
+func installKernelBundle(srcDir, dstDir string) error {
+	absSrc, err := filepath.Abs(srcDir)
+	if err != nil {
+		return err
+	}
+	absDst, err := filepath.Abs(dstDir)
+	if err != nil {
+		return err
+	}
+	if absSrc == absDst {
+		return nil
+	}
+	_ = os.RemoveAll(dstDir)
+	return copyDirVerbatim(srcDir, dstDir)
+}
+
+func copyDirVerbatim(src, dst string) error {
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		s := filepath.Join(src, e.Name())
+		d := filepath.Join(dst, e.Name())
+		if e.IsDir() {
+			if err := copyDirVerbatim(s, d); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := copyFileVerbatim(s, d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyFileVerbatim(src, dst string) error {
+	absSrc, err := filepath.Abs(src)
+	if err != nil {
+		return err
+	}
+	absDst, err := filepath.Abs(dst)
+	if err != nil {
+		return err
+	}
+	if absSrc == absDst {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	_ = os.Remove(dst)
+	// Try fast zero-copy hardlink first (same filesystem); fall back to streaming copy.
+	if err := os.Link(src, dst); err == nil {
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	return out.Close()
 }
 
 // PackMicroInitramfs packages a static dqd-init binary into a deterministic
@@ -330,33 +682,8 @@ func moveDir(src, dst string) error {
 	if err := os.Rename(src, dst); err == nil {
 		return nil
 	}
-	if err := os.MkdirAll(dst, 0o755); err != nil {
+	if err := copyDirVerbatim(src, dst); err != nil {
 		return err
-	}
-	entries, err := os.ReadDir(src)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		s := filepath.Join(src, e.Name())
-		d := filepath.Join(dst, e.Name())
-		if e.IsDir() {
-			if err := moveDir(s, d); err != nil {
-				return err
-			}
-			continue
-		}
-		data, err := os.ReadFile(s)
-		if err != nil {
-			return err
-		}
-		info, err := e.Info()
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(d, data, info.Mode()); err != nil {
-			return err
-		}
 	}
 	return os.RemoveAll(src)
 }

@@ -79,6 +79,18 @@ func TestBuildSquashFSFromTarStreamPreservesMetadata(t *testing.T) {
 		t.Fatalf("unexpected build result: %+v", res)
 	}
 
+	// Rebuilding identical input must produce bit-for-bit identical output.
+	outImg2 := filepath.Join(t.TempDir(), "test2.sqfs")
+	res2, err := BuildFromTarStream(context.Background(), spec.FormatSquashFS, Options{SquashFSComp: "lz4"}, outImg2, func(w io.Writer) error {
+		return tree.WriteTar(openers, t.TempDir(), w)
+	})
+	if err != nil {
+		t.Fatalf("BuildFromTarStream (2nd pass): %v", err)
+	}
+	if res.SHA256 != res2.SHA256 {
+		t.Fatalf("squashfs output not reproducible: %s vs %s", res.SHA256, res2.SHA256)
+	}
+
 	// Verify image contents & metadata via unsquashfs -lln (pure userspace, non-root).
 	if _, err := exec.LookPath("unsquashfs"); err == nil {
 		out, err := exec.Command("unsquashfs", "-lln", outImg).CombinedOutput()
@@ -95,5 +107,20 @@ func TestBuildSquashFSFromTarStreamPreservesMetadata(t *testing.T) {
 		if !strings.Contains(listing, "1,  3") && !strings.Contains(listing, "1, 3") {
 			t.Fatalf("expected char device 1,3 in listing:\n%s", listing)
 		}
+	}
+}
+
+func TestDeterministicUUID(t *testing.T) {
+	u1 := deterministicUUID("dqd-rootfs:00-ubuntu-24.04")
+	u2 := deterministicUUID("dqd-rootfs:00-ubuntu-24.04")
+	u3 := deterministicUUID("dqd-rootfs:01-runc-v1.5.2")
+	if u1 != u2 {
+		t.Fatalf("same seed produced different UUIDs: %s vs %s", u1, u2)
+	}
+	if u1 == u3 {
+		t.Fatalf("different seeds produced colliding UUID: %s", u1)
+	}
+	if u1 == "00000000-0000-0000-0000-000000000000" || len(u1) != 36 {
+		t.Fatalf("unexpected UUID format: %s", u1)
 	}
 }
