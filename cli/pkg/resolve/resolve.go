@@ -187,6 +187,9 @@ func restoreCreds(env, meta *catalog.Env) {
 	if meta.Cluster != "" {
 		env.Cluster = meta.Cluster
 	}
+	if env.BuilderVersion == 0 && meta.BuilderVersion != 0 {
+		env.BuilderVersion = meta.BuilderVersion
+	}
 }
 
 // localEnvDir reports whether arg is a directory that looks like an

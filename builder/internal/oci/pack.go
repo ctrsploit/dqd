@@ -21,9 +21,10 @@ import (
 
 // PackRequest configures deterministic OCI Image Layout assembly for a v2 bundle.
 type PackRequest struct {
-	RuntimeOCIDir string // OCI Image Layout of dqd-runtime-v2 (shared Layer 0..R-1)
-	BundleDir     string // v2 bundle directory containing vm-manifest.json, layers/, kernel/, optional data/
-	OutOCIDir     string // output OCI Image Layout directory
+	RuntimeOCIDir  string   // OCI Image Layout of dqd-runtime-v2 (shared Layer 0..R-1)
+	BundleDir      string   // v2 bundle directory containing vm-manifest.json, layers/, kernel/, optional data/
+	OutOCIDir      string   // output OCI Image Layout directory
+	DockerLoadRefs []string // optional RepoTags to emit a Docker-save manifest.json for `docker load`
 }
 
 // PackedLayerInfo records a single layer in the assembled OCI image.
@@ -137,32 +138,42 @@ func Pack(req PackRequest) (*PackResult, error) {
 		packedInfo []PackedLayerInfo
 	)
 
-	// 1. Copy runtime layers verbatim so their digests remain 100% unchanged.
+	// 1. Copy already-compressed runtime layers verbatim (keeping exact GHCR digests);
+	//    deterministically gzip uncompressed tar layers (e.g. from `docker save`).
 	for i, rl := range rtImg.Layers {
 		srcBlob, err := rtLayout.BlobPath(rl.Digest)
 		if err != nil {
 			return nil, err
 		}
-		dstHex := strings.TrimPrefix(rl.Digest, "sha256:")
-		dstBlob := filepath.Join(blobDir, dstHex)
-		if err := copyBlobVerbatim(srcBlob, dstBlob); err != nil {
-			return nil, fmt.Errorf("copy runtime layer %d (%s): %w", i, rl.Digest, err)
+		var desc Descriptor
+		if isUncompressedTarLayer(rl.MediaType, srcBlob) {
+			desc, err = compressBlobDeterministic(srcBlob, blobDir)
+			if err != nil {
+				return nil, fmt.Errorf("compress runtime layer %d (%s): %w", i, rl.Digest, err)
+			}
+		} else {
+			dstHex := strings.TrimPrefix(rl.Digest, "sha256:")
+			dstBlob := filepath.Join(blobDir, dstHex)
+			if err := copyBlobVerbatim(srcBlob, dstBlob); err != nil {
+				return nil, fmt.Errorf("copy runtime layer %d (%s): %w", i, rl.Digest, err)
+			}
+			mt := rl.MediaType
+			if mt == "" {
+				mt = MediaTypeOCILayerTarGzip
+			}
+			desc = Descriptor{
+				MediaType: mt,
+				Digest:    rl.Digest,
+				Size:      rl.Size,
+			}
 		}
-		mt := rl.MediaType
-		if mt == "" {
-			mt = MediaTypeOCILayerTarGzip
-		}
-		layerDescs = append(layerDescs, Descriptor{
-			MediaType: mt,
-			Digest:    rl.Digest,
-			Size:      rl.Size,
-		})
+		layerDescs = append(layerDescs, desc)
 		diffIDs = append(diffIDs, rl.DiffID)
 		packedInfo = append(packedInfo, PackedLayerInfo{
 			Role:      fmt.Sprintf("runtime[%d]", i),
-			Digest:    rl.Digest,
+			Digest:    desc.Digest,
 			DiffID:    rl.DiffID,
-			SizeBytes: rl.Size,
+			SizeBytes: desc.Size,
 		})
 	}
 
@@ -357,6 +368,31 @@ func Pack(req PackRequest) (*PackResult, error) {
 		return nil, err
 	}
 
+	// Optional Docker-load compatibility manifest.json (ignored by OCI Layout readers
+	// and dqd-builder push, allowing `tar -C <out-oci> -cf - . | docker load` with zero skopeo).
+	if len(req.DockerLoadRefs) > 0 {
+		type dockerManifestEntry struct {
+			Config   string   `json:"Config"`
+			RepoTags []string `json:"RepoTags"`
+			Layers   []string `json:"Layers"`
+		}
+		layerPaths := make([]string, len(layerDescs))
+		for i, ld := range layerDescs {
+			layerPaths[i] = "blobs/sha256/" + strings.TrimPrefix(ld.Digest, "sha256:")
+		}
+		dmBytes, err := json.Marshal([]dockerManifestEntry{{
+			Config:   "blobs/sha256/" + strings.TrimPrefix(cfgDigest, "sha256:"),
+			RepoTags: req.DockerLoadRefs,
+			Layers:   layerPaths,
+		}})
+		if err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(req.OutOCIDir, "manifest.json"), append(dmBytes, '\n'), 0o644); err != nil {
+			return nil, err
+		}
+	}
+
 	return &PackResult{
 		OutOCIDir:      req.OutOCIDir,
 		ManifestDigest: mfDigest,
@@ -525,4 +561,78 @@ func copyBlobVerbatim(src, dst string) error {
 		return err
 	}
 	return out.Close()
+}
+
+func isUncompressedTarLayer(mediaType, blobPath string) bool {
+	if mediaType == MediaTypeOCILayerTar || strings.HasSuffix(mediaType, ".tar") {
+		return true
+	}
+	f, err := os.Open(blobPath)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var magic [4]byte
+	n, _ := io.ReadFull(f, magic[:])
+	// Already gzip (1f 8b) or zstd (28 b5 2f fd).
+	if n >= 2 && magic[0] == 0x1f && magic[1] == 0x8b {
+		return false
+	}
+	if n >= 4 && magic[0] == 0x28 && magic[1] == 0xb5 && magic[2] == 0x2f && magic[3] == 0xfd {
+		return false
+	}
+	return mediaType == ""
+}
+
+func compressBlobDeterministic(srcPath, blobDir string) (Descriptor, error) {
+	in, err := os.Open(srcPath)
+	if err != nil {
+		return Descriptor{}, err
+	}
+	defer in.Close()
+
+	tmpFile, err := os.CreateTemp(blobDir, ".tmp-rt-gz-*")
+	if err != nil {
+		return Descriptor{}, err
+	}
+	tmpPath := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = tmpFile.Close()
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	h := sha256.New()
+	cw := &byteCounter{w: io.MultiWriter(tmpFile, h)}
+	gw, err := gzip.NewWriterLevel(cw, gzip.BestSpeed)
+	if err != nil {
+		return Descriptor{}, err
+	}
+	gw.Header = gzip.Header{}
+
+	if _, err := io.Copy(gw, in); err != nil {
+		_ = gw.Close()
+		return Descriptor{}, err
+	}
+	if err := gw.Close(); err != nil {
+		return Descriptor{}, err
+	}
+	if err := tmpFile.Close(); err != nil {
+		return Descriptor{}, err
+	}
+
+	hexDigest := hex.EncodeToString(h.Sum(nil))
+	dstPath := filepath.Join(blobDir, hexDigest)
+	if err := os.Rename(tmpPath, dstPath); err != nil {
+		return Descriptor{}, err
+	}
+	cleanup = false
+
+	return Descriptor{
+		MediaType: MediaTypeOCILayerTarGzip,
+		Digest:    "sha256:" + hexDigest,
+		Size:      cw.n,
+	}, nil
 }

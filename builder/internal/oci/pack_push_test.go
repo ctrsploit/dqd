@@ -408,3 +408,171 @@ func TestPushDoesNotLeakAuthToExternalUploadHost(t *testing.T) {
 		t.Fatalf("registry Authorization header leaked to external storage host: %q", leakedAuth)
 	}
 }
+
+func TestPullAndPackUncompressedRuntimeAndDockerLoadManifest(t *testing.T) {
+	// Build an uncompressed runtime OCI layout (simulating `docker save`).
+	uncompRT := t.TempDir()
+	WriteTestLayout(t, uncompRT, spec.ArchAMD64, [][]byte{makeSingleFileTar(t, "usr/local/bin/dqd-launch", "LAUNCH")}, false)
+
+	bundle := t.TempDir()
+	createFakeBundle(t, bundle, []struct{ id, name, data string }{
+		{"00-ubuntu-24.04", "00-base.erofs", "BASE-EROFS"},
+	}, "VMLINUZ")
+
+	packed1 := t.TempDir()
+	res1, err := Pack(PackRequest{
+		RuntimeOCIDir:  uncompRT,
+		BundleDir:      bundle,
+		OutOCIDir:      packed1,
+		DockerLoadRefs: []string{"ghcr.io/ctrsploit/ubuntu-24.04:v0.5.0"},
+	})
+	if err != nil {
+		t.Fatalf("Pack1: %v", err)
+	}
+	packed2 := t.TempDir()
+	res2, err := Pack(PackRequest{
+		RuntimeOCIDir:  uncompRT,
+		BundleDir:      bundle,
+		OutOCIDir:      packed2,
+		DockerLoadRefs: []string{"ghcr.io/ctrsploit/ubuntu-24.04:v0.5.0"},
+	})
+	if err != nil {
+		t.Fatalf("Pack2: %v", err)
+	}
+	if res1.ManifestDigest != res2.ManifestDigest {
+		t.Fatalf("uncompressed runtime normalization not deterministic: %s != %s", res1.ManifestDigest, res2.ManifestDigest)
+	}
+	// Verify manifest.json was written with expected RepoTags.
+	dmBytes, err := os.ReadFile(filepath.Join(packed1, "manifest.json"))
+	if err != nil {
+		t.Fatalf("read manifest.json: %v", err)
+	}
+	if !strings.Contains(string(dmBytes), "ghcr.io/ctrsploit/ubuntu-24.04:v0.5.0") {
+		t.Fatalf("manifest.json missing RepoTags: %s", string(dmBytes))
+	}
+
+	// Serve packed1 from an in-memory registry and verify Pull round-trip preserves exact digests.
+	layout, err := OpenLayout(packed1)
+	if err != nil {
+		t.Fatalf("OpenLayout: %v", err)
+	}
+	img, err := layout.ResolveImage(spec.ArchAMD64)
+	if err != nil {
+		t.Fatalf("ResolveImage: %v", err)
+	}
+	mfBytes, _ := layout.ReadBlob(img.ManifestDigest)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rest := strings.TrimPrefix(r.URL.Path, "/v2/ns/ubuntu/")
+		switch {
+		case strings.HasPrefix(rest, "manifests/"):
+			w.Header().Set("Content-Type", MediaTypeOCIImageManifest)
+			_, _ = w.Write(mfBytes)
+		case strings.HasPrefix(rest, "blobs/"):
+			dgst := strings.TrimPrefix(rest, "blobs/")
+			p, err := layout.BlobPath(dgst)
+			if err != nil {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write(b)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	pulledDir := t.TempDir()
+	pullRes, err := Pull(context.Background(), PullRequest{
+		Reference:  u.Host + "/ns/ubuntu:v0.5.0",
+		OutOCIDir:  pulledDir,
+		Arch:       spec.ArchAMD64,
+		PlainHTTP:  true,
+		HTTPClient: srv.Client(),
+	})
+	if err != nil {
+		t.Fatalf("Pull: %v", err)
+	}
+	if pullRes.ManifestDigest != res1.ManifestDigest {
+		t.Fatalf("pulled manifest digest %s != pushed %s", pullRes.ManifestDigest, res1.ManifestDigest)
+	}
+	pulledLayout, err := OpenLayout(pulledDir)
+	if err != nil {
+		t.Fatalf("OpenLayout pulled: %v", err)
+	}
+	pulledImg, err := pulledLayout.ResolveImage(spec.ArchAMD64)
+	if err != nil {
+		t.Fatalf("ResolveImage pulled: %v", err)
+	}
+	if len(pulledImg.Layers) != len(img.Layers) {
+		t.Fatalf("layer count mismatch: got %d want %d", len(pulledImg.Layers), len(img.Layers))
+	}
+
+	// Verify Pull follows OCI Image Index and rejects tampered platform manifest digest.
+	idxObj := Index{
+		SchemaVersion: 2,
+		MediaType:     MediaTypeOCIImageIndex,
+		Manifests: []Descriptor{{
+			MediaType: MediaTypeOCIImageManifest,
+			Digest:    res1.ManifestDigest,
+			Size:      int64(len(mfBytes)),
+			Platform:  &Platform{OS: "linux", Architecture: "amd64"},
+		}},
+	}
+	idxBytes, _ := json.Marshal(idxObj)
+	tamper := false
+	idxSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rest := strings.TrimPrefix(r.URL.Path, "/v2/ns/ubuntu/")
+		switch {
+		case rest == "manifests/v0.5.0":
+			w.Header().Set("Content-Type", MediaTypeOCIImageIndex)
+			_, _ = w.Write(idxBytes)
+		case rest == "manifests/"+res1.ManifestDigest:
+			w.Header().Set("Content-Type", MediaTypeOCIImageManifest)
+			if tamper {
+				_, _ = w.Write(append(append([]byte(nil), mfBytes...), ' '))
+				return
+			}
+			_, _ = w.Write(mfBytes)
+		case strings.HasPrefix(rest, "blobs/"):
+			dgst := strings.TrimPrefix(rest, "blobs/")
+			p, err := layout.BlobPath(dgst)
+			if err != nil {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			b, _ := os.ReadFile(p)
+			_, _ = w.Write(b)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer idxSrv.Close()
+
+	iu, _ := url.Parse(idxSrv.URL)
+	if _, err := Pull(context.Background(), PullRequest{
+		Reference:  iu.Host + "/ns/ubuntu:v0.5.0",
+		OutOCIDir:  t.TempDir(),
+		Arch:       spec.ArchAMD64,
+		PlainHTTP:  true,
+		HTTPClient: idxSrv.Client(),
+	}); err != nil {
+		t.Fatalf("Pull via index: %v", err)
+	}
+	tamper = true
+	if _, err := Pull(context.Background(), PullRequest{
+		Reference:  iu.Host + "/ns/ubuntu:v0.5.0",
+		OutOCIDir:  t.TempDir(),
+		Arch:       spec.ArchAMD64,
+		PlainHTTP:  true,
+		HTTPClient: idxSrv.Client(),
+	}); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
+		t.Fatalf("expected platform manifest digest mismatch error, got %v", err)
+	}
+}

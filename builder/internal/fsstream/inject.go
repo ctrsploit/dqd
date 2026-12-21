@@ -65,7 +65,18 @@ func ApplyGuestDefaults(tree *Tree, layers []LayerOpener, cfg GuestInjectConfig)
 		return "", "", err
 	}
 
-	hostname := cfg.Hostname
+	hostname := strings.TrimSpace(cfg.Hostname)
+	if hostname == "" {
+		if _, hasHostname := tree.Nodes["etc/hostname"]; hasHostname {
+			existing, err := tree.ReadFiles(layers, func(relPath string, _ *Node) bool {
+				return relPath == "etc/hostname"
+			})
+			if err != nil {
+				return "", "", fmt.Errorf("read existing /etc/hostname: %w", err)
+			}
+			hostname = strings.TrimSpace(string(existing["etc/hostname"]))
+		}
+	}
 	if hostname == "" {
 		hostname = "dqd-vm"
 	}

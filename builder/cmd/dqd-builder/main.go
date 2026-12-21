@@ -34,6 +34,8 @@ func main() {
 		err = runBuild(os.Args[2:])
 	case "pack":
 		err = runPack(os.Args[2:])
+	case "pull":
+		err = runPull(os.Args[2:])
 	case "push":
 		err = runPush(os.Args[2:])
 	case "pack-initramfs":
@@ -61,6 +63,7 @@ func usage() {
 Commands:
   build            Build a base or incremental logical layer v2 bundle from an OCI Image Layout
   pack             Assemble a deterministic multi-layer OCI Image Layout from runtime + v2 bundle
+  pull             Pull an image from a registry directly into an OCI Image Layout
   push             Push an OCI Image Layout directly to a registry (with cross-repo blob mount)
   pack-initramfs   Package a static dqd-init binary into micro-initramfs.<arch>.cpio.gz
   validate         Validate a vm-manifest.json and its referenced kernel-meta.json (including file SHA256s)
@@ -177,17 +180,24 @@ func parseDataMountFlags(items []string) ([]spec.DataMount, error) {
 
 func runPack(args []string) error {
 	fs := flag.NewFlagSet("pack", flag.ContinueOnError)
-	var runtimeOCI, bundleDir, outOCI string
+	var (
+		runtimeOCI     string
+		bundleDir      string
+		outOCI         string
+		dockerLoadRefs stringSliceFlag
+	)
 	fs.StringVar(&runtimeOCI, "runtime-oci", "", "Path to dqd-runtime-v2 OCI Image Layout (required)")
 	fs.StringVar(&bundleDir, "bundle", "", "Path to v2 bundle directory (required)")
 	fs.StringVar(&outOCI, "out-oci", "", "Output OCI Image Layout directory (required)")
+	fs.Var(&dockerLoadRefs, "docker-load-ref", "Repeatable RepoTag to emit Docker-load compatible manifest.json")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	res, err := oci.Pack(oci.PackRequest{
-		RuntimeOCIDir: runtimeOCI,
-		BundleDir:     bundleDir,
-		OutOCIDir:     outOCI,
+		RuntimeOCIDir:  runtimeOCI,
+		BundleDir:      bundleDir,
+		OutOCIDir:      outOCI,
+		DockerLoadRefs: dockerLoadRefs,
 	})
 	if err != nil {
 		return err
@@ -196,6 +206,35 @@ func runPack(args []string) error {
 	for _, l := range res.Layers {
 		fmt.Printf("  %-24s size=%-10d digest=%s\n", l.Role, l.SizeBytes, l.Digest)
 	}
+	return nil
+}
+
+func runPull(args []string) error {
+	fs := flag.NewFlagSet("pull", flag.ContinueOnError)
+	var (
+		ref       string
+		outOCI    string
+		archStr   string
+		plainHTTP bool
+	)
+	fs.StringVar(&ref, "ref", "", "Source image reference e.g. ghcr.io/ctrsploit/dqd:ctr_v2.0.0 (required)")
+	fs.StringVar(&outOCI, "out-oci", "", "Output OCI Image Layout directory (required)")
+	fs.StringVar(&archStr, "arch", "", "Target architecture (optional)")
+	fs.BoolVar(&plainHTTP, "plain-http", false, "Use plain HTTP instead of HTTPS")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	res, err := oci.Pull(context.Background(), oci.PullRequest{
+		Reference: ref,
+		OutOCIDir: outOCI,
+		Arch:      spec.Arch(archStr),
+		PlainHTTP: plainHTTP,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("pulled=%s out=%s manifest=%s arch=%s layers=%d downloaded_bytes=%d\n",
+		res.Reference, res.OutOCIDir, res.ManifestDigest, res.Arch, res.Layers, res.Downloaded)
 	return nil
 }
 

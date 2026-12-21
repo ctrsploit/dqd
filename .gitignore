@@ -3,3 +3,6 @@
 modules
 .docker-buildx/
 bin/dqd
+.v2-bundle/
+.v2-oci/
+.v2-work/

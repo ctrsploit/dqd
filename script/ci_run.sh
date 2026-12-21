@@ -176,6 +176,16 @@ reclaim_runner_disk() {
 require_env_file
 prepare_ssh_key
 log_disk_budget
+
+# Builder v2 (and the dqd/v2 runtime image) runs strictly unprivileged without
+# d2vm or libguestfs/virt-sparsify, so it does not require the runner disk
+# reclaim or nested builder VM workaround.
+if [[ "$(env_value BUILDER)" == "v2" || "${ENV_DIR}" == "dqd/v2" ]]; then
+    echo "[ci] v2 path detected for ${ENV_DIR}; running rootless v2 pipeline"
+    run_direct_ci
+    exit 0
+fi
+
 reclaim_runner_disk
 
 # The GHA ubuntu runner ships a host-level AppArmor "unix-chkpwd" profile

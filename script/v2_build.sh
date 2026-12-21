@@ -1,0 +1,442 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Unprivileged rootless v2 build, pack, and push orchestration for Makefile.
+# Uses dqd-builder without --privileged, CAP_SYS_ADMIN, docker.sock inside the
+# builder container, libguestfs, or virt-sparsify.
+
+ACTION="${1:?action (vm|dqd|push-dqd) is required}"
+ENV_DIR="${2:?ENV directory is required}"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
+TOOLCHAIN_ABS="$(cd "${TOOLCHAIN_DIR}" && pwd)"
+ENV_ABS="$(cd "${ENV_DIR}" && pwd)"
+ENV_FILE="${ENV_ABS}/.env"
+
+REGISTRY="${REGISTRY:-ghcr.io}"
+NAMESPACE="${NAMESPACE:-ctrsploit}"
+V2_ARCH="${V2_ARCH:-amd64}"
+SIZE="${SIZE:-10G}"
+PUSH_RETRIES="${PUSH_RETRIES:-3}"
+PUSH_RETRY_DELAY="${PUSH_RETRY_DELAY:-10}"
+DQD_BUILDER_IMAGE="${DQD_BUILDER_IMAGE:-dqd-builder:local}"
+DQD_V2_RUNTIME_IMAGE="${DQD_V2_RUNTIME_IMAGE:-${REGISTRY}/${NAMESPACE}/dqd:ctr_v2.0.0}"
+DQD_V2_PLAIN_HTTP="${DQD_V2_PLAIN_HTTP:-}"
+
+read_env_key() {
+    local file="$1"
+    local key="$2"
+    if [[ ! -f "${file}" ]]; then
+        return 0
+    fi
+    sed -n "s/^${key}=//p" "${file}" | head -n1 | tr -d '"' | tr -d '\r'
+}
+
+parse_size_mb() {
+    local raw="${1:-10G}"
+    local num unit
+    if [[ "${raw}" =~ ^([0-9]+)([GgMm]?)$ ]]; then
+        num="${BASH_REMATCH[1]}"
+        unit="${BASH_REMATCH[2]}"
+        case "${unit}" in
+            G|g|"") echo $((num * 1024)) ;;
+            M|m) echo "${num}" ;;
+        esac
+    else
+        echo "10240"
+    fi
+}
+
+is_local_registry() {
+    local host="${REGISTRY%%:*}"
+    [[ "${host}" == "127.0.0.1" || "${host}" == "localhost" || "${DQD_V2_PLAIN_HTTP}" == "1" ]]
+}
+
+ensure_builder_image() {
+    if [[ "${DQD_BUILDER_IMAGE}" == "dqd-builder:local" ]]; then
+        docker build -q -f "${TOOLCHAIN_ABS}/builder/Dockerfile.builder" -t "${DQD_BUILDER_IMAGE}" "${TOOLCHAIN_ABS}" >/dev/null
+        return 0
+    fi
+    if ! docker image inspect "${DQD_BUILDER_IMAGE}" >/dev/null 2>&1; then
+        docker pull "${DQD_BUILDER_IMAGE}"
+    fi
+}
+
+# Run dqd-builder strictly unprivileged: no --privileged, no CAP_SYS_ADMIN, no docker.sock.
+# Usage: run_builder_container <offline|net> [docker run args...] -- [dqd-builder args...]
+run_builder_container() {
+    local mode="$1"
+    shift
+
+    local docker_args=(
+        --rm
+        --cap-drop=ALL
+        --security-opt=no-new-privileges
+    )
+    local uid gid
+    uid="$(id -u)"
+    gid="$(id -g)"
+    if [[ "${uid}" != "0" ]]; then
+        docker_args+=(--user "${uid}:${gid}")
+    fi
+
+    if [[ "${mode}" == "offline" ]]; then
+        docker_args+=(--network=none)
+    elif is_local_registry; then
+        docker_args+=(--network=host)
+    fi
+
+    local builder_args=()
+    while [[ $# -gt 0 ]]; do
+        if [[ "$1" == "--" ]]; then
+            shift
+            builder_args=("$@")
+            break
+        fi
+        docker_args+=("$1")
+        shift
+    done
+
+    docker run "${docker_args[@]}" "${DQD_BUILDER_IMAGE}" "${builder_args[@]}"
+}
+
+export_docker_image_oci() {
+    local ref="$1"
+    local out_dir="$2"
+
+    rm -rf "${out_dir}"
+    mkdir -p "${out_dir}"
+    if ! docker image inspect "${ref}" >/dev/null 2>&1; then
+        docker pull "${ref}"
+    fi
+    docker save "${ref}" | tar -C "${out_dir}" -xf -
+    if [[ ! -f "${out_dir}/oci-layout" ]]; then
+        if command -v skopeo >/dev/null 2>&1; then
+            rm -rf "${out_dir}"
+            skopeo copy "docker-daemon:${ref}" "oci:${out_dir}:latest"
+        else
+            echo "v2_build.sh: docker save did not emit oci-layout (need Docker >= 25 or skopeo)" >&2
+            exit 1
+        fi
+    fi
+}
+
+resolve_registry_auth_args() {
+    local -n out_arr="$1"
+    if [[ -n "${GITHUB_ACTOR:-}" ]]; then
+        out_arr+=(-e "GITHUB_ACTOR=${GITHUB_ACTOR}")
+    fi
+    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+        out_arr+=(-e "GITHUB_TOKEN=${GITHUB_TOKEN}")
+    fi
+    if [[ -n "${GHCR_TOKEN:-}" ]]; then
+        out_arr+=(-e "GHCR_TOKEN=${GHCR_TOKEN}")
+    fi
+    if [[ -n "${DQD_REGISTRY_USER:-}" ]]; then
+        out_arr+=(-e "DQD_REGISTRY_USER=${DQD_REGISTRY_USER}")
+    fi
+    if [[ -n "${DQD_REGISTRY_TOKEN:-}" ]]; then
+        out_arr+=(-e "DQD_REGISTRY_TOKEN=${DQD_REGISTRY_TOKEN}")
+    fi
+    local docker_cfg_dir="${DOCKER_CONFIG:-${HOME}/.docker}"
+    if [[ -f "${docker_cfg_dir}/config.json" ]]; then
+        out_arr+=(-v "${docker_cfg_dir}:/tmp/docker-cfg:ro" -e "DOCKER_CONFIG=/tmp/docker-cfg")
+    fi
+}
+
+cmd_vm() {
+    local image version ctr_ref
+    image="${IMAGE:-$(read_env_key "${ENV_FILE}" IMAGE)}"
+    version="${VERSION:-$(read_env_key "${ENV_FILE}" VERSION)}"
+    if [[ -z "${image}" || -z "${version}" ]]; then
+        echo "v2_build.sh: IMAGE and VERSION are required in ${ENV_FILE}" >&2
+        exit 1
+    fi
+    ctr_ref="${REGISTRY}/${NAMESPACE}/${image}:ctr_${version}"
+
+    local parent_env layer_id fmt data_mounts hostname ssh_pubkey_file rw_size_mb
+    parent_env="${V2_PARENT_ENV:-$(read_env_key "${ENV_FILE}" V2_PARENT_ENV)}"
+    layer_id="${V2_LAYER_ID:-$(read_env_key "${ENV_FILE}" V2_LAYER_ID)}"
+    fmt="${V2_FORMAT:-$(read_env_key "${ENV_FILE}" V2_FORMAT)}"
+    data_mounts="${V2_DATA_MOUNTS:-$(read_env_key "${ENV_FILE}" V2_DATA_MOUNTS)}"
+    hostname="${V2_HOSTNAME:-$(read_env_key "${ENV_FILE}" V2_HOSTNAME)}"
+    ssh_pubkey_file="${V2_SSH_PUBKEY_FILE:-$(read_env_key "${ENV_FILE}" V2_SSH_PUBKEY_FILE)}"
+    rw_size_mb="$(parse_size_mb "${SIZE}")"
+
+    local bundle_dir="${ENV_ABS}/.v2-bundle"
+    local work_dir="${ENV_ABS}/.v2-work"
+    local ctr_oci_dir="${work_dir}/ctr-oci"
+    local tmp_spool="${work_dir}/tmp"
+
+    rm -rf "${bundle_dir}" "${work_dir}"
+    mkdir -p "${bundle_dir}" "${ctr_oci_dir}" "${tmp_spool}"
+
+    ensure_builder_image
+
+    echo "[v2] exporting ${ctr_ref} to OCI layout"
+    export_docker_image_oci "${ctr_ref}" "${ctr_oci_dir}"
+
+    local docker_mounts=(
+        -v "${ctr_oci_dir}:/in-oci:ro"
+        -v "${bundle_dir}:/out"
+        -v "${tmp_spool}:/tmp"
+    )
+    local build_args=(
+        build
+        --oci-layout /in-oci
+        --out /out
+        --temp-dir /tmp
+        --arch "${V2_ARCH}"
+        --rw-size-mb "${rw_size_mb}"
+    )
+
+    if [[ -n "${parent_env}" ]]; then
+        local parent_abs
+        parent_abs="$(cd "${parent_env}" && pwd)"
+        local p_image p_version p_ctr_ref p_dqd_ref
+        p_image="$(read_env_key "${parent_abs}/.env" IMAGE)"
+        p_version="$(read_env_key "${parent_abs}/.env" VERSION)"
+        if [[ -z "${p_image}" || -z "${p_version}" ]]; then
+            echo "v2_build.sh: parent ${parent_env}/.env missing IMAGE or VERSION" >&2
+            exit 1
+        fi
+        p_ctr_ref="${REGISTRY}/${NAMESPACE}/${p_image}:ctr_${p_version}"
+        p_dqd_ref="${REGISTRY}/${NAMESPACE}/${p_image}:${p_version}"
+
+        local parent_oci_dir="${work_dir}/parent-ctr-oci"
+        echo "[v2] exporting parent ${p_ctr_ref} for layer slicing"
+        export_docker_image_oci "${p_ctr_ref}" "${parent_oci_dir}"
+
+        local parent_bundle_dir="${parent_abs}/.v2-bundle"
+        if [[ -f "${parent_bundle_dir}/vm-manifest.json" ]]; then
+            echo "[v2] reusing local parent bundle ${parent_bundle_dir}"
+        else
+            parent_bundle_dir="${work_dir}/parent-bundle"
+            mkdir -p "${parent_bundle_dir}"
+            echo "[v2] extracting parent v2 bundle from ${p_dqd_ref}"
+            if ! docker image inspect "${p_dqd_ref}" >/dev/null 2>&1; then
+                docker pull "${p_dqd_ref}"
+            fi
+            local cid
+            cid="$(docker create "${p_dqd_ref}")"
+            if ! docker cp "${cid}:/dqd/." "${parent_bundle_dir}/"; then
+                docker rm -f "${cid}" >/dev/null 2>&1 || true
+                exit 1
+            fi
+            docker rm -f "${cid}" >/dev/null
+        fi
+
+        if [[ -z "${layer_id}" ]]; then
+            local parent_layer_count="1"
+            if command -v jq >/dev/null 2>&1 && [[ -f "${parent_bundle_dir}/vm-manifest.json" ]]; then
+                parent_layer_count="$(jq -r '.rootfs_layers | length' "${parent_bundle_dir}/vm-manifest.json")"
+            fi
+            layer_id="$(printf '%02d-%s' "${parent_layer_count}" "${image}")"
+        fi
+        docker_mounts+=(
+            -v "${parent_oci_dir}:/parent-oci:ro"
+            -v "${parent_bundle_dir}:/parent-bundle:ro"
+        )
+        build_args+=(
+            --parent-oci-layout /parent-oci
+            --parent-bundle /parent-bundle
+        )
+    else
+        if [[ -z "${layer_id}" ]]; then
+            layer_id="00-${image}"
+        fi
+        if [[ -z "${ssh_pubkey_file}" ]]; then
+            if [[ -f "${PWD}/ssh_config/dqd.pub" ]]; then
+                ssh_pubkey_file="${PWD}/ssh_config/dqd.pub"
+            elif [[ -f "${TOOLCHAIN_ABS}/ssh_config/dqd.pub" ]]; then
+                ssh_pubkey_file="${TOOLCHAIN_ABS}/ssh_config/dqd.pub"
+            fi
+        fi
+    fi
+
+    build_args+=(--layer-id "${layer_id}")
+    if [[ -n "${fmt}" ]]; then
+        build_args+=(--format "${fmt}")
+    fi
+    if [[ -n "${hostname}" ]]; then
+        build_args+=(--hostname "${hostname}")
+    fi
+    if [[ -n "${ssh_pubkey_file}" && -f "${ssh_pubkey_file}" ]]; then
+        local pub_abs
+        pub_abs="$(cd "$(dirname "${ssh_pubkey_file}")" && pwd)/$(basename "${ssh_pubkey_file}")"
+        docker_mounts+=(-v "${pub_abs}:/in-ssh.pub:ro")
+        build_args+=(--ssh-pubkey-file /in-ssh.pub)
+    fi
+    if [[ -n "${data_mounts}" ]]; then
+        local dm
+        for dm in ${data_mounts//,/ }; do
+            [[ -n "${dm}" ]] || continue
+            build_args+=(--data-mount "${dm}")
+        done
+    fi
+
+    echo "[v2] building rootless offline bundle for ${ENV_DIR} (layer=${layer_id})"
+    run_builder_container offline "${docker_mounts[@]}" -- "${build_args[@]}"
+
+    echo "[v2] validating bundle manifest and artifact SHA256s"
+    run_builder_container offline \
+        -v "${bundle_dir}:/bundle:ro" \
+        -- \
+        validate --manifest /bundle/vm-manifest.json --verify-hashes
+
+    rm -rf "${work_dir}"
+}
+
+cmd_dqd() {
+    local image version dqd_version dqd_latest
+    image="${IMAGE:-$(read_env_key "${ENV_FILE}" IMAGE)}"
+    version="${VERSION:-$(read_env_key "${ENV_FILE}" VERSION)}"
+    if [[ -z "${image}" || -z "${version}" ]]; then
+        echo "v2_build.sh: IMAGE and VERSION are required in ${ENV_FILE}" >&2
+        exit 1
+    fi
+    dqd_version="${REGISTRY}/${NAMESPACE}/${image}:${version}"
+    dqd_latest="${REGISTRY}/${NAMESPACE}/${image}:latest"
+
+    local bundle_dir="${ENV_ABS}/.v2-bundle"
+    local out_oci="${ENV_ABS}/.v2-oci"
+    local work_dir="${ENV_ABS}/.v2-work"
+    local runtime_oci="${work_dir}/runtime-oci"
+
+    if [[ ! -f "${bundle_dir}/vm-manifest.json" ]]; then
+        echo "v2_build.sh: missing ${bundle_dir}/vm-manifest.json (run make vm ENV=${ENV_DIR} first)" >&2
+        exit 1
+    fi
+
+    rm -rf "${out_oci}" "${runtime_oci}"
+    mkdir -p "${out_oci}" "${runtime_oci}"
+
+    ensure_builder_image
+
+    # Prefer pulling remote runtime OCI layout verbatim so packed runtime layers
+    # preserve exact registry blob digests for zero-upload cross-repo mounting.
+    local pull_args=(pull --ref "${DQD_V2_RUNTIME_IMAGE}" --out-oci /out-rt --arch "${V2_ARCH}")
+    if is_local_registry; then
+        pull_args+=(--plain-http)
+    fi
+    local auth_args=()
+    resolve_registry_auth_args auth_args
+
+    local pull_err=""
+    if pull_err="$(run_builder_container net "${auth_args[@]}" -v "${runtime_oci}:/out-rt" -- "${pull_args[@]}" 2>&1)"; then
+        echo "[v2] pulled runtime OCI layout verbatim from ${DQD_V2_RUNTIME_IMAGE}"
+    else
+        echo "[v2] remote runtime ${DQD_V2_RUNTIME_IMAGE} pull failed (${pull_err}); using local runtime image" >&2
+        if ! docker image inspect "${DQD_V2_RUNTIME_IMAGE}" >/dev/null 2>&1; then
+            docker build -f "${TOOLCHAIN_ABS}/dqd/v2/Dockerfile" -t "${DQD_V2_RUNTIME_IMAGE}" "${TOOLCHAIN_ABS}"
+        fi
+        export_docker_image_oci "${DQD_V2_RUNTIME_IMAGE}" "${runtime_oci}"
+    fi
+
+    echo "[v2] packing deterministic multi-layer OCI image for ${dqd_version}"
+    run_builder_container offline \
+        -v "${runtime_oci}:/rt-oci:ro" \
+        -v "${bundle_dir}:/bundle:ro" \
+        -v "${out_oci}:/out-oci" \
+        -- \
+        pack \
+        --runtime-oci /rt-oci \
+        --bundle /bundle \
+        --out-oci /out-oci \
+        --docker-load-ref "${dqd_version}" \
+        --docker-load-ref "${dqd_latest}"
+
+    echo "[v2] loading ${dqd_version} into local docker daemon"
+    tar -C "${out_oci}" -cf - . | docker load
+
+    rm -rf "${work_dir}"
+}
+
+cmd_push_dqd() {
+    local image version dqd_version dqd_latest parent_env
+    image="${IMAGE:-$(read_env_key "${ENV_FILE}" IMAGE)}"
+    version="${VERSION:-$(read_env_key "${ENV_FILE}" VERSION)}"
+    if [[ -z "${image}" || -z "${version}" ]]; then
+        echo "v2_build.sh: IMAGE and VERSION are required in ${ENV_FILE}" >&2
+        exit 1
+    fi
+    dqd_version="${REGISTRY}/${NAMESPACE}/${image}:${version}"
+    dqd_latest="${REGISTRY}/${NAMESPACE}/${image}:latest"
+    parent_env="${V2_PARENT_ENV:-$(read_env_key "${ENV_FILE}" V2_PARENT_ENV)}"
+
+    local out_oci="${ENV_ABS}/.v2-oci"
+    if [[ ! -f "${out_oci}/index.json" ]]; then
+        echo "v2_build.sh: missing ${out_oci}/index.json (run make dqd ENV=${ENV_DIR} first)" >&2
+        exit 1
+    fi
+
+    ensure_builder_image
+
+    local mount_flags=()
+    # Derive runtime mount-from repository when DQD_V2_RUNTIME_IMAGE lives on the
+    # same registry (supports both default and derivative-repo overrides).
+    if [[ "${DQD_V2_RUNTIME_IMAGE}" == "${REGISTRY}/"* ]]; then
+        local rt_rest="${DQD_V2_RUNTIME_IMAGE#"${REGISTRY}/"}"
+        local rt_repo="${rt_rest%%@*}"
+        rt_repo="${rt_repo%:*}"
+        if [[ -n "${rt_repo}" ]]; then
+            mount_flags+=(--mount-from "${rt_repo}")
+        fi
+    fi
+    if [[ -n "${parent_env}" ]]; then
+        local parent_abs p_image
+        parent_abs="$(cd "${parent_env}" && pwd)"
+        p_image="$(read_env_key "${parent_abs}/.env" IMAGE)"
+        if [[ -n "${p_image}" ]]; then
+            mount_flags=(--mount-from "${NAMESPACE}/${p_image}" "${mount_flags[@]}")
+        fi
+    fi
+
+    local auth_args=()
+    resolve_registry_auth_args auth_args
+
+    local plain_flags=()
+    if is_local_registry; then
+        plain_flags=(--plain-http)
+    fi
+
+    local ref attempt
+    for ref in "${dqd_version}" "${dqd_latest}"; do
+        attempt=1
+        until run_builder_container net \
+            "${auth_args[@]}" \
+            -v "${out_oci}:/in-oci:ro" \
+            -- \
+            push \
+            --oci-layout /in-oci \
+            --ref "${ref}" \
+            --arch "${V2_ARCH}" \
+            "${plain_flags[@]}" \
+            "${mount_flags[@]}"; do
+            if [[ "${attempt}" -ge "${PUSH_RETRIES}" ]]; then
+                echo "v2_build.sh: push failed after ${attempt} attempt(s): ${ref}" >&2
+                exit 1
+            fi
+            attempt=$((attempt + 1))
+            echo "v2_build.sh: push failed; retrying ${ref} in ${PUSH_RETRY_DELAY}s (attempt ${attempt}/${PUSH_RETRIES})" >&2
+            sleep "${PUSH_RETRY_DELAY}"
+        done
+    done
+}
+
+case "${ACTION}" in
+    vm)
+        cmd_vm
+        ;;
+    dqd)
+        cmd_dqd
+        ;;
+    push-dqd)
+        cmd_push_dqd
+        ;;
+    *)
+        echo "Usage: $0 <vm|dqd|push-dqd> <env-dir>" >&2
+        exit 2
+        ;;
+esac

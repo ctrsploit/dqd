@@ -188,6 +188,7 @@ type registryClient struct {
 	password    string
 	httpClient  *http.Client
 	bearerToken string
+	pullOnly    bool
 }
 
 func (c *registryClient) pushBlob(ctx context.Context, digest, blobPath string, size int64) (BlobPushStatus, error) {
@@ -440,9 +441,13 @@ func (c *registryClient) exchangeToken(ctx context.Context, wwwAuth string) erro
 		q.Add("scope", sc)
 	}
 	targetPullOnly := fmt.Sprintf("repository:%s:pull", c.repo)
-	addScope(fmt.Sprintf("repository:%s:pull,push", c.repo))
+	if c.pullOnly {
+		addScope(targetPullOnly)
+	} else {
+		addScope(fmt.Sprintf("repository:%s:pull,push", c.repo))
+	}
 	for _, sc := range strings.Fields(params["scope"]) {
-		if sc == targetPullOnly {
+		if !c.pullOnly && sc == targetPullOnly {
 			continue
 		}
 		addScope(sc)

@@ -15,6 +15,10 @@ APPEND_TO_CMDLINE ?=
 TIME_STATS ?= 1
 PUSH_RETRIES ?= 3
 PUSH_RETRY_DELAY ?= 10
+BUILDER ?= v1
+V2_ARCH ?= amd64
+DQD_BUILDER_IMAGE ?= dqd-builder:local
+DQD_V2_RUNTIME_IMAGE ?= $(REGISTRY)/$(NAMESPACE)/dqd:ctr_v2.0.0
 
 # ------------------------------------------------------------------------------
 # Toolchain location
@@ -75,8 +79,8 @@ docker run -i --rm -v $(PWD)/$(ENV):/data -v "$$SPARSIFY_TMP":/tmp -w /data --de
 mv -f shrunk.qcow2 vm.qcow2
 endef
 
-define docker_push
-@attempt=1; \
+define docker_push_cmd
+attempt=1; \
 until docker push "$(1)"; do \
     if [ "$$attempt" -ge "$(PUSH_RETRIES)" ]; then \
         echo "docker push failed after $$attempt attempt(s): $(1)" >&2; \
@@ -86,6 +90,10 @@ until docker push "$(1)"; do \
     echo "docker push failed; retrying $(1) in $(PUSH_RETRY_DELAY)s (attempt $$attempt/$(PUSH_RETRIES))" >&2; \
     sleep "$(PUSH_RETRY_DELAY)"; \
 done
+endef
+
+define docker_push
+@$(call docker_push_cmd,$(1))
 endef
 
 define time_begin
@@ -120,17 +128,17 @@ help:
 	  '  env    - validate ENV and load variables from $$(ENV)/.env' \
 	  '  ci     - run CI target set from CI_MAKE_TARGETS (default: all)' \
 	  '  ctr    - build container image (uses build.sh when present)' \
-	  '  vm     - convert container image to vm.qcow2 and sparsify it' \
-	  '  dqd    - build DQD image with vm.qcow2' \
+	  '  vm     - build VM artifact (v1: d2vm+sparsify vm.qcow2; v2: rootless bundle)' \
+	  '  dqd    - package DQD image (v1: vm.qcow2; v2: deterministic multi-layer OCI)' \
 	  '  push-ctr - push ctr tag only' \
-	  '  push-dqd - push DQD versioned and latest tags' \
+	  '  push-dqd - push DQD versioned and latest tags (v2 uses cross-repo blob mount)' \
 	  '  push   - push ctr and DQD tags' \
 	  '  check-ssh-ports - verify SSH host ports are unique across environments' \
 	  '  check-catalog - verify catalog.json matches the checkout' \
 	  '  generate-catalog - regenerate catalog.json from the checkout' \
 	  '  cli - build the Go dqd CLI into bin/dqd' \
 	  '  generate_ssh_config - generate ssh_config/config and per-env ssh helpers' \
-	  '  clean  - remove generated vm.qcow2' \
+	  '  clean  - remove generated VM artifacts (vm.qcow2 and .v2-* dirs)' \
 	  '  post-clean - run cleanup after build flow' \
 	  '  all    - run clean, ctr, vm, dqd, push, post-clean, generate_ssh_config' \
 	  '  dbg    - build debug DQD image' \
@@ -213,25 +221,44 @@ ctr: env
 	# (e.g. the legacy builder then reports "security.insecure is not allowed"
 	# for a Dockerfile that needs buildx entitlements, hiding a no-space/disk
 	# failure). Fall back to `docker build` only when build.sh is absent.
-	@cd $(ENV) && { if [ -f build.sh ]; then DEBUG=$(DEBUG) ./build.sh $(CTR); else docker build -t $(CTR) .; fi ; }
+	@cd $(ENV) && { \
+	    if [ -f build.sh ]; then \
+	        DEBUG=$(DEBUG) ./build.sh $(CTR); \
+	    elif [ "$(BUILDER)" = "v2" ]; then \
+	        docker build --build-arg REGISTRY=$(REGISTRY) --build-arg NAMESPACE=$(NAMESPACE) -t $(CTR) .; \
+	    else \
+	        docker build -t $(CTR) .; \
+	    fi ; \
+	}
 	$(time_end)
 
 vm: env
 	$(time_begin)
-	# Add -v to show verbose info.
-	# --append-to-cmdline is only passed when APPEND_TO_CMDLINE is non-empty,
-	# so the default flow is unchanged.
-	$(D2VM) convert $(CTR) --kernel=$(KERNEL) $(if $(strip $(APPEND_TO_CMDLINE)),--append-to-cmdline="$(APPEND_TO_CMDLINE)") -s $(SIZE) -p $(VM_PASSWORD) -o $(ENV)/vm.qcow2
-	$(sparsify_qcow2)
+	@if [ "$(BUILDER)" = "v2" ]; then \
+	    TOOLCHAIN_DIR="$(TOOLCHAIN_DIR)" REGISTRY="$(REGISTRY)" NAMESPACE="$(NAMESPACE)" \
+	    IMAGE="$(IMAGE)" VERSION="$(VERSION)" SIZE="$(SIZE)" V2_ARCH="$(V2_ARCH)" \
+	    DQD_BUILDER_IMAGE="$(DQD_BUILDER_IMAGE)" DQD_V2_RUNTIME_IMAGE="$(DQD_V2_RUNTIME_IMAGE)" \
+	    bash $(TOOLCHAIN_DIR)/script/v2_build.sh vm "$(ENV)"; \
+	else \
+	    $(D2VM) convert $(CTR) --kernel=$(KERNEL) $(if $(strip $(APPEND_TO_CMDLINE)),--append-to-cmdline="$(APPEND_TO_CMDLINE)") -s $(SIZE) -p $(VM_PASSWORD) -o $(ENV)/vm.qcow2 && \
+	    $(sparsify_qcow2); \
+	fi
 	$(time_end)
 
 dqd: env
 	$(time_begin)
-	@TMP_DIR=$$(mktemp -d -t dqd-build-XXXXXX); \
-	trap 'rm -rf "$$TMP_DIR"' EXIT; \
-	cp -r $(TOOLCHAIN_DIR)/dqd/workspace/* $$TMP_DIR; \
-	cp $(ENV)/vm.qcow2 $$TMP_DIR; \
-	docker build -t $(DQD_VERSION) $$TMP_DIR
+	@if [ "$(BUILDER)" = "v2" ]; then \
+	    TOOLCHAIN_DIR="$(TOOLCHAIN_DIR)" REGISTRY="$(REGISTRY)" NAMESPACE="$(NAMESPACE)" \
+	    IMAGE="$(IMAGE)" VERSION="$(VERSION)" V2_ARCH="$(V2_ARCH)" \
+	    DQD_BUILDER_IMAGE="$(DQD_BUILDER_IMAGE)" DQD_V2_RUNTIME_IMAGE="$(DQD_V2_RUNTIME_IMAGE)" \
+	    bash $(TOOLCHAIN_DIR)/script/v2_build.sh dqd "$(ENV)"; \
+	else \
+	    TMP_DIR=$$(mktemp -d -t dqd-build-XXXXXX) && \
+	    trap 'rm -rf "$$TMP_DIR"' EXIT && \
+	    cp -r $(TOOLCHAIN_DIR)/dqd/workspace/* "$$TMP_DIR" && \
+	    cp $(ENV)/vm.qcow2 "$$TMP_DIR" && \
+	    docker build -t $(DQD_VERSION) "$$TMP_DIR"; \
+	fi
 	$(time_end)
 
 push-ctr: env
@@ -241,9 +268,17 @@ push-ctr: env
 
 push-dqd: env
 	$(time_begin)
-	docker tag $(DQD_VERSION) $(DQD_LATEST)
-	$(call docker_push,$(DQD_VERSION))
-	$(call docker_push,$(DQD_LATEST))
+	@if [ "$(BUILDER)" = "v2" ]; then \
+	    TOOLCHAIN_DIR="$(TOOLCHAIN_DIR)" REGISTRY="$(REGISTRY)" NAMESPACE="$(NAMESPACE)" \
+	    IMAGE="$(IMAGE)" VERSION="$(VERSION)" V2_ARCH="$(V2_ARCH)" \
+	    DQD_BUILDER_IMAGE="$(DQD_BUILDER_IMAGE)" DQD_V2_RUNTIME_IMAGE="$(DQD_V2_RUNTIME_IMAGE)" \
+	    PUSH_RETRIES="$(PUSH_RETRIES)" PUSH_RETRY_DELAY="$(PUSH_RETRY_DELAY)" \
+	    bash $(TOOLCHAIN_DIR)/script/v2_build.sh push-dqd "$(ENV)"; \
+	else \
+	    docker tag $(DQD_VERSION) $(DQD_LATEST) && \
+	    { $(call docker_push_cmd,$(DQD_VERSION)); } && \
+	    { $(call docker_push_cmd,$(DQD_LATEST)); }; \
+	fi
 	$(time_end)
 
 push: push-ctr push-dqd
@@ -251,7 +286,7 @@ push: push-ctr push-dqd
 clean: env
 	$(time_begin)
 	$(call require_env,clean)
-	rm -f $(ENV)/vm.qcow2
+	rm -rf $(ENV)/vm.qcow2 $(ENV)/.v2-bundle $(ENV)/.v2-oci $(ENV)/.v2-work
 	$(time_end)
 
 post-clean: clean
