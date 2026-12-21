@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ctrsploit/dqd/builder/spec/schemas/kernel-meta.v2.schema.json",
+  "title": "dqd Kernel Bundle Metadata (v2.0)",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "arch",
+    "version",
+    "kernel_release",
+    "artifacts",
+    "capabilities"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^2\\.(0|[1-9][0-9]*)$"
+    },
+    "arch": {
+      "type": "string",
+      "enum": ["amd64", "arm64"]
+    },
+    "version": { "$ref": "#/$defs/nonempty_line" },
+    "kernel_release": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["major", "minor", "patch"],
+      "properties": {
+        "major": { "type": "integer", "minimum": 2 },
+        "minor": { "type": "integer", "minimum": 0 },
+        "patch": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["image", "image_sha256"],
+      "dependentRequired": {
+        "boot_modules": ["boot_modules_sha256"],
+        "boot_modules_sha256": ["boot_modules"],
+        "modules_img": ["modules_img_sha256", "modules_format"],
+        "modules_img_sha256": ["modules_img", "modules_format"],
+        "modules_format": ["modules_img", "modules_img_sha256"]
+      },
+      "properties": {
+        "image": { "$ref": "#/$defs/relpath" },
+        "image_sha256": { "$ref": "#/$defs/sha256" },
+        "boot_modules": { "$ref": "#/$defs/relpath" },
+        "boot_modules_sha256": { "$ref": "#/$defs/sha256" },
+        "modules_img": { "$ref": "#/$defs/relpath" },
+        "modules_img_sha256": { "$ref": "#/$defs/sha256" },
+        "modules_format": { "type": "string", "enum": ["erofs", "squashfs", "ext4"] }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["fs", "virtio"],
+      "properties": {
+        "fs": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "erofs": { "type": "boolean" },
+            "erofs_profile": { "$ref": "#/$defs/nonempty_line" },
+            "squashfs": { "type": "boolean" },
+            "squashfs_comp": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["gzip", "lz4", "lzo", "xz", "zstd"] }
+            },
+            "overlayfs": { "type": "boolean" },
+            "ext4": { "type": "boolean" },
+            "ext4_disable_features": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/ext4_feature" }
+            }
+          },
+          "anyOf": [
+            { "properties": { "erofs": { "const": true } }, "required": ["erofs"] },
+            { "properties": { "squashfs": { "const": true } }, "required": ["squashfs"] },
+            { "properties": { "ext4": { "const": true } }, "required": ["ext4"] }
+          ],
+          "allOf": [
+            {
+              "if": { "properties": { "erofs": { "const": true } }, "required": ["erofs"] },
+              "then": {
+                "required": ["erofs_profile"],
+                "properties": { "erofs_profile": { "$ref": "#/$defs/nonempty_line" } }
+              }
+            },
+            {
+              "if": { "properties": { "squashfs": { "const": true } }, "required": ["squashfs"] },
+              "then": {
+                "required": ["squashfs_comp"],
+                "properties": { "squashfs_comp": { "minItems": 1 } }
+              }
+            }
+          ]
+        },
+        "virtio": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["blk"],
+          "properties": {
+            "blk": { "const": true },
+            "serial": { "type": "boolean" },
+            "vsock": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "cmdline_defaults": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/nonempty_line" }
+    },
+    "debug": {
+      "type": "object",
+      "additionalProperties": true,
+      "dependentRequired": {
+        "vmlinux": ["vmlinux_sha256"],
+        "vmlinux_sha256": ["vmlinux"]
+      },
+      "properties": {
+        "vmlinux": { "$ref": "#/$defs/relpath" },
+        "vmlinux_sha256": { "$ref": "#/$defs/sha256" },
+        "config": { "$ref": "#/$defs/relpath" }
+      }
+    },
+    "extensions": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "artifacts": {
+            "properties": { "modules_format": { "const": "erofs" } },
+            "required": ["modules_format"]
+          }
+        },
+        "required": ["artifacts"]
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "properties": {
+              "fs": {
+                "properties": { "erofs": { "const": true } },
+                "required": ["erofs"]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "artifacts": {
+            "properties": { "modules_format": { "const": "squashfs" } },
+            "required": ["modules_format"]
+          }
+        },
+        "required": ["artifacts"]
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "properties": {
+              "fs": {
+                "properties": { "squashfs": { "const": true } },
+                "required": ["squashfs"]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "artifacts": {
+            "properties": { "modules_format": { "const": "ext4" } },
+            "required": ["modules_format"]
+          }
+        },
+        "required": ["artifacts"]
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "properties": {
+              "fs": {
+                "properties": { "ext4": { "const": true } },
+                "required": ["ext4"]
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "ext4_feature": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_]+$"
+    },
+    "nonempty_line": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\r\\n]*[^\\s\\r\\n][^\\r\\n]*$"
+    },
+    "relpath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(\\.[^./\\r\\n][^/\\r\\n]*|\\.\\.[^/\\r\\n]+|[^./\\r\\n][^/\\r\\n]*)(/(\\.[^./\\r\\n][^/\\r\\n]*|\\.\\.[^/\\r\\n]+|[^./\\r\\n][^/\\r\\n]*))*$"
+    }
+  }
+}
