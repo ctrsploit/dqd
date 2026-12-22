@@ -4,12 +4,14 @@
 ARG HOSTNAME=runc-1-5-2
 ARG VERSION_RUNC=1.5.2
 ARG VERSION_UBUNTU=24.04
-ARG VERSION_IMAGE_UBUNTU=0.4.0
+ARG VERSION_IMAGE_UBUNTU=0.5.0
+ARG REGISTRY=ghcr.io
+ARG NAMESPACE=ctrsploit
 
 # ================================
 # Internal Variables
 # ================================
-ARG IMAGE_UBUNTU=ghcr.io/ctrsploit/ubuntu-${VERSION_UBUNTU}:ctr_v${VERSION_IMAGE_UBUNTU}
+ARG IMAGE_UBUNTU=${REGISTRY}/${NAMESPACE}/ubuntu-${VERSION_UBUNTU}:ctr_v${VERSION_IMAGE_UBUNTU}
 ARG URL_ARTIFACT_RUNC=https://github.com/opencontainers/runc/releases/download/v${VERSION_RUNC}/runc.amd64
 
 # ================================
@@ -18,7 +20,9 @@ ARG URL_ARTIFACT_RUNC=https://github.com/opencontainers/runc/releases/download/v
 FROM ${IMAGE_UBUNTU}
 ARG HOSTNAME
 ARG URL_ARTIFACT_RUNC
-RUN apt update && apt install -y busybox-static && apt-get clean -y && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends busybox-static && \
+    apt-get clean -y && rm -rf /var/lib/apt/lists/*
 ADD ${URL_ARTIFACT_RUNC} /tmp/runc.amd64
 RUN install -m 755 /tmp/runc.amd64 /usr/local/sbin/runc && rm /tmp/runc.amd64
 RUN echo "${HOSTNAME}" > /etc/hostname

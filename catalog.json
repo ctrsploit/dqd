@@ -8788,9 +8788,9 @@
     {
       "path": "runc/v1.5.2",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/runc-v1.5.2:v0.1.0",
+      "image": "ghcr.io/ctrsploit/runc-v1.5.2:v0.2.0",
       "env_image": "runc-v1.5.2",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "15102:22"
       ],
@@ -8802,7 +8802,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:7a650b4fbc2b401d7573302298bfddfbb2ed1ce0f38421c35e2135bd96c3cc50"
+      "builder_version": 2,
+      "compose_hash": "sha256:3744151c920405f6c43b99a117f9941d797ad18cd032cab6dcce47ff8c706f6b"
     },
     {
       "path": "ubuntu/12.04",

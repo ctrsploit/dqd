@@ -2,8 +2,10 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/runc-v1.5.2:latest | points to `v0.1.0` |
+| dqd | ghcr.io/ctrsploit/runc-v1.5.2:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/runc-v1.5.2:v0.2.0 | builder v2 layered |
 | dqd | ghcr.io/ctrsploit/runc-v1.5.2:v0.1.0 | - |
+| ctr | ghcr.io/ctrsploit/runc-v1.5.2:ctr_v0.2.0 | - |
 | ctr | ghcr.io/ctrsploit/runc-v1.5.2:ctr_v0.1.0 | - |
 
 ## usage
@@ -52,10 +54,10 @@ go: go1.26.8
 libseccomp: 2.6.1
 libpathrs: 0.2.6
 root@runc-1-5-2:~# cat /etc/os-release
-PRETTY_NAME="Ubuntu 24.04.4 LTS"
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
 NAME="Ubuntu"
 VERSION_ID="24.04"
-VERSION="24.04.4 LTS (Noble Numbat)"
+VERSION="24.04.5 LTS (Noble Numbat)"
 VERSION_CODENAME=noble
 ID=ubuntu
 ID_LIKE=debian
@@ -66,7 +68,7 @@ PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-poli
 UBUNTU_CODENAME=noble
 LOGO=ubuntu-logo
 root@runc-1-5-2:~# uname -a
-Linux runc-1-5-2 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+Linux runc-1-5-2 6.8.0-163-generic #163-Ubuntu SMP PREEMPT_DYNAMIC Mon Dec  7 15:11:42 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
 ```
 
 ## build
@@ -78,5 +80,5 @@ make all ENV=runc/v1.5.2
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/runc-v1.5.2:ctr_v0.1.0
+FROM ghcr.io/ctrsploit/runc-v1.5.2:ctr_v0.2.0
 ```
