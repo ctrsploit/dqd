@@ -35,10 +35,10 @@ $ ./ssh
 
 ```shell
 root@ubuntu24-04:~# cat /etc/os-release
-PRETTY_NAME="Ubuntu 24.04.4 LTS"
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
 NAME="Ubuntu"
 VERSION_ID="24.04"
-VERSION="24.04.4 LTS (Noble Numbat)"
+VERSION="24.04.5 LTS (Noble Numbat)"
 VERSION_CODENAME=noble
 ID=ubuntu
 ID_LIKE=debian
@@ -49,7 +49,7 @@ PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-poli
 UBUNTU_CODENAME=noble
 LOGO=ubuntu-logo
 root@ubuntu24-04:~# uname -a
-Linux ubuntu24-04 6.8.0-101-generic #101-Ubuntu SMP PREEMPT_DYNAMIC Mon Feb  9 10:15:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+Linux ubuntu24-04 6.8.0-163-generic #163-Ubuntu SMP PREEMPT_DYNAMIC Mon Dec  7 15:11:42 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
 ```
 
 ## build
