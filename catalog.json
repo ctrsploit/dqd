@@ -8944,9 +8944,9 @@
     {
       "path": "ubuntu/24.04",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/ubuntu-24.04:v0.5.0",
+      "image": "ghcr.io/ctrsploit/ubuntu-24.04:v0.5.1",
       "env_image": "ubuntu-24.04",
-      "env_version": "v0.5.0",
+      "env_version": "v0.5.1",
       "ports": [
         "24040:22"
       ],
@@ -8959,7 +8959,7 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:a1e6f7aa7311e48ac13464dce74a5997485a8e46b1ab4e23f7e1ee57754bcfed"
+      "compose_hash": "sha256:037eb88035ad3f90b6ed11f239423f80c89caf254f949ce0c51df6792fbf1778"
     },
     {
       "path": "ubuntu/26.04",

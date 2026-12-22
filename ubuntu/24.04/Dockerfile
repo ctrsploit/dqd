@@ -27,7 +27,7 @@ RUN apt-get update && \
         systemd-sysv \
         udev \
         iproute2 \
-        dhcpcd-base \
+        systemd-resolved \
         ca-certificates \
         openssh-server \
         xterm \
