@@ -2,10 +2,12 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/docker-v29.4.1:latest | points to `v0.3.0` |
+| dqd | ghcr.io/ctrsploit/docker-v29.4.1:latest | points to `v0.3.1` |
+| dqd | ghcr.io/ctrsploit/docker-v29.4.1:v0.3.1 | builder v2 layered, systemd-resolved DNS |
 | dqd | ghcr.io/ctrsploit/docker-v29.4.1:v0.3.0 | builder v2 layered |
 | dqd | ghcr.io/ctrsploit/docker-v29.4.1:v0.2.0 | dynamic linked runc |
 | dqd | ghcr.io/ctrsploit/docker-v29.4.1:v0.1.0 | static linked runc |
+| ctr | ghcr.io/ctrsploit/docker-v29.4.1:ctr_v0.3.1 | - |
 | ctr | ghcr.io/ctrsploit/docker-v29.4.1:ctr_v0.3.0 | - |
 | ctr | ghcr.io/ctrsploit/docker-v29.4.1:ctr_v0.2.0 | - |
 | ctr | ghcr.io/ctrsploit/docker-v29.4.1:ctr_v0.1.0 | - |
@@ -115,5 +117,5 @@ make all ENV=docker/v29.4.1
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/docker-v29.4.1:ctr_v0.3.0
+FROM ghcr.io/ctrsploit/docker-v29.4.1:ctr_v0.3.1
 ```
