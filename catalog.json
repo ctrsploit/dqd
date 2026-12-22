@@ -3384,9 +3384,9 @@
     {
       "path": "docker/v29.4.1",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v29.4.1:v0.2.0",
+      "image": "ghcr.io/ctrsploit/docker-v29.4.1:v0.3.0",
       "env_image": "docker-v29.4.1",
-      "env_version": "v0.2.0",
+      "env_version": "v0.3.0",
       "ports": [
         "29410:22"
       ],
@@ -3398,7 +3398,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:13fa7f2b31bd3ec0849a5c380ec36e3f8ba6db731028084f0bec79d2ca27a0d6"
+      "builder_version": 2,
+      "compose_hash": "sha256:2dd0d2b39033f54c36caea0e9abdeb79d77d123ed419d878bbf97dd2b630840e"
     },
     {
       "path": "docker/v29.5.0",
