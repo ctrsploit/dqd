@@ -3621,6 +3621,17 @@
       "compose_hash": "sha256:792a228bd385a3f5198d5e6346a2a97783526bf64539707dfcb879558ab21c92"
     },
     {
+      "path": "dqd/v2",
+      "has_compose": false,
+      "env_image": "dqd",
+      "env_version": "v2.0.0",
+      "ssh_user": "root",
+      "ssh_password": "root",
+      "project": "v2",
+      "skip_ssh_config": true,
+      "compose_hash": "sha256:5c82bad5306995bd5e8965367947708ae90502d6c43a05df4cfbe4cd6cb18fdc"
+    },
+    {
       "path": "fedora/45",
       "has_compose": true,
       "image": "ghcr.io/ctrsploit/fedora-45:v0.1.0",

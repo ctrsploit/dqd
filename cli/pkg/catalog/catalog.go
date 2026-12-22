@@ -40,8 +40,18 @@ type Env struct {
 	Services      []string `json:"services,omitempty"`
 	Cluster       string   `json:"cluster,omitempty"` // parent cluster dir, for master/worker members
 	Includes      []string `json:"includes,omitempty"`
-	SkipSSHConfig bool     `json:"skip_ssh_config,omitempty"`
-	ComposeHash   string   `json:"compose_hash,omitempty"`
+	SkipSSHConfig  bool   `json:"skip_ssh_config,omitempty"`
+	BuilderVersion int    `json:"builder_version,omitempty"`
+	ComposeHash    string `json:"compose_hash,omitempty"`
+}
+
+// EffectiveBuilderVersion returns the environment's builder engine version,
+// defaulting to 1 when builder_version is omitted.
+func (e *Env) EffectiveBuilderVersion() int {
+	if e != nil && e.BuilderVersion >= 2 {
+		return e.BuilderVersion
+	}
+	return 1
 }
 
 // Index is the catalog document (catalog.json / embedded index.json).
@@ -86,7 +96,7 @@ var skipDirs = map[string]bool{
 	".git": true, ".github": true, ".docker-buildx": true, ".idea": true,
 	".claude": true, ".agents": true, ".codex": true, ".opencode": true,
 	"modules": true, "node_modules": true, "cli": true, "script": true,
-	"ssh_config": true,
+	"ssh_config": true, "builder": true, "runtime": true, "docs": true,
 }
 
 var sshScriptRe = regexp.MustCompile(`sshpass -p (\S+) ssh .* -p \d+ (\S+)@127\.0\.0\.1`)
@@ -176,6 +186,10 @@ func Inspect(dir, rel string) (*Env, error) {
 		e.EnvImage = ef.Get("IMAGE")
 		e.EnvVersion = ef.Get("VERSION")
 		e.SkipSSHConfig = ef.Bool("SKIP_SSH_CONFIG")
+		switch strings.ToLower(ef.Get("BUILDER")) {
+		case "v2", "2":
+			e.BuilderVersion = 2
+		}
 		if p := ef.Get("COMPOSE_PROJECT_NAME"); p != "" {
 			e.Project = p
 		}

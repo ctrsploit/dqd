@@ -62,7 +62,7 @@ jobs:
           git rev-parse --verify "${BASE_SHA}^{commit}" >/dev/null
           git rev-parse --verify "${HEAD_SHA}^{commit}" >/dev/null
 
-          mapfile -t ENV_FILES < <(git diff --name-only --diff-filter=AMR -G '^VERSION=' "${BASE_SHA}" "${HEAD_SHA}" -- '**/.env')
+          mapfile -t ENV_FILES < <(git diff --name-only --diff-filter=AMR -G '^VERSION=' "${BASE_SHA}" "${HEAD_SHA}" -- '**/.env' ':!builder/**' ':!runtime/**' ':!docs/**')
 
           declare -A ENV_DIRS=()
           for file in "${ENV_FILES[@]}"; do

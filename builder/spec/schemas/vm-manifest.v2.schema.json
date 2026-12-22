@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ctrsploit/dqd/builder/spec/schemas/vm-manifest.v2.schema.json",
+  "title": "dqd VM Manifest (Core v2.0)",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "arch",
+    "storage_mode",
+    "kernel",
+    "rootfs_layers",
+    "rw_disk",
+    "guest",
+    "provenance"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^2\\.(0|[1-9][0-9]*)$"
+    },
+    "arch": {
+      "type": "string",
+      "enum": ["amd64", "arm64"]
+    },
+    "storage_mode": {
+      "type": "string",
+      "enum": ["layered_overlay", "single_ext4"]
+    },
+    "kernel": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["version", "dir", "meta_sha256"],
+      "properties": {
+        "version": { "$ref": "#/$defs/nonempty_line" },
+        "dir": { "$ref": "#/$defs/relpath" },
+        "meta_sha256": { "$ref": "#/$defs/sha256" },
+        "cmdline_extra": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/nonempty_line" }
+        }
+      }
+    },
+    "initramfs": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "$ref": "#/$defs/relpath" },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "rootfs_layers": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["id", "path", "format", "size_bytes", "sha256"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "serial": { "type": "string" },
+          "path": { "$ref": "#/$defs/relpath" },
+          "format": { "type": "string", "enum": ["erofs", "squashfs", "ext4", "qcow2"] },
+          "size_bytes": { "type": "integer", "minimum": 1 },
+          "sha256": { "$ref": "#/$defs/sha256" }
+        }
+      }
+    },
+    "rw_disk": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["serial", "size_mb", "format"],
+      "properties": {
+        "serial": { "const": "dqd-root-rw" },
+        "size_mb": { "type": "integer", "minimum": 1 },
+        "format": { "type": "string", "enum": ["qcow2", "ext4"] },
+        "ext4_disable_features": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ext4_feature" }
+        }
+      }
+    },
+    "data_mounts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["id", "mountpoint", "mode"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "mountpoint": { "$ref": "#/$defs/non_root_abspath" },
+          "mode": { "type": "string", "enum": ["empty", "seeded"] },
+          "serial": { "type": "string" },
+          "base_image": { "type": "string" },
+          "base_format": { "type": "string" },
+          "base_sha256": { "type": "string" }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": { "mode": { "const": "seeded" } },
+              "required": ["mode"]
+            },
+            "then": {
+              "required": ["serial", "base_image", "base_format", "base_sha256"],
+              "properties": {
+                "serial": { "pattern": "^dqd-data-[0-9]{2}$" },
+                "base_image": { "$ref": "#/$defs/relpath" },
+                "base_format": { "enum": ["qcow2", "ext4"] },
+                "base_sha256": { "$ref": "#/$defs/sha256" }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": { "mode": { "const": "empty" } },
+              "required": ["mode"]
+            },
+            "then": {
+              "properties": {
+                "serial": { "const": "" },
+                "base_image": { "const": "" },
+                "base_format": { "const": "" },
+                "base_sha256": { "const": "" }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "guest": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["init", "console", "ssh_port"],
+      "properties": {
+        "init": { "$ref": "#/$defs/abspath" },
+        "console": { "type": "string", "pattern": "^[a-zA-Z0-9_-]+$" },
+        "ssh_port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "ready_probes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/nonempty_line" }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["source_image_digest"],
+      "properties": {
+        "source_image_digest": { "$ref": "#/$defs/sha256" },
+        "parent_diff_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/sha256" }
+        },
+        "injected_paths": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/abspath" }
+        },
+        "stripped_paths": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/abspath" }
+        }
+      }
+    },
+    "extensions": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "storage_mode": { "const": "layered_overlay" } },
+        "required": ["storage_mode"]
+      },
+      "then": {
+        "properties": {
+          "rootfs_layers": {
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "required": ["serial"],
+              "properties": {
+                "serial": { "pattern": "^dqd-layer-[0-9]{2}$" },
+                "format": { "enum": ["erofs", "squashfs"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "storage_mode": { "const": "single_ext4" } },
+        "required": ["storage_mode"]
+      },
+      "then": {
+        "properties": {
+          "rootfs_layers": {
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "properties": {
+                "serial": { "const": "" },
+                "format": { "enum": ["ext4", "qcow2"] }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$"
+    },
+    "ext4_feature": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_]+$"
+    },
+    "nonempty_line": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\r\\n]*[^\\s\\r\\n][^\\r\\n]*$"
+    },
+    "relpath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(\\.[^./\\r\\n][^/\\r\\n]*|\\.\\.[^/\\r\\n]+|[^./\\r\\n][^/\\r\\n]*)(/(\\.[^./\\r\\n][^/\\r\\n]*|\\.\\.[^/\\r\\n]+|[^./\\r\\n][^/\\r\\n]*))*$"
+    },
+    "abspath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(/|(/(\\.[^./\\r\\n][^/\\r\\n]*|\\.\\.[^/\\r\\n]+|[^./\\r\\n][^/\\r\\n]*))+)$"
+    },
+    "non_root_abspath": {
+      "type": "string",
+      "minLength": 2,
+      "pattern": "^(/(\\.[^./\\r\\n][^/\\r\\n]*|\\.\\.[^/\\r\\n]+|[^./\\r\\n][^/\\r\\n]*))+$"
+    }
+  }
+}

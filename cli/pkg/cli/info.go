@@ -36,6 +36,9 @@ func (a *App) infoCmd() *cobra.Command {
 				a.printf("ssh alias: dqd-%s\n", e.EnvImage)
 			}
 			a.printf("version: %s\n", dash(e.EnvVersion))
+			if e.BuilderVersion >= 2 {
+				a.printf("builder: v%d\n", e.BuilderVersion)
+			}
 			a.printf("project: %s\n", e.Project)
 			a.printf("%s image: %s\n", a.Identity.Name, image)
 			a.printf("ssh port: %s\n", dash(e.SSHPort))

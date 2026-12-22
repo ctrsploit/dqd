@@ -83,6 +83,9 @@ func TestGenerateSkipsNonEnvDirs(t *testing.T) {
 		"script/ci_run.sh":           "x",
 		"cli/go.mod":                 "x",
 		"ssh_config/dqd":             "x",
+		"builder/test/.env":          "IMAGE=ignore\nVERSION=v1\n",
+		"runtime/test/.env":          "IMAGE=ignore\nVERSION=v1\n",
+		"docs/builder/.env":          "IMAGE=ignore\nVERSION=v1\n",
 	})
 	ix, err := Generate(root)
 	if err != nil {
@@ -90,6 +93,34 @@ func TestGenerateSkipsNonEnvDirs(t *testing.T) {
 	}
 	if len(ix.Envs) != 0 {
 		t.Fatalf("envs = %d, want 0", len(ix.Envs))
+	}
+}
+
+func TestGenerateBuilderVersionV2AndDefaultV1(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"ubuntu/24.04/.env":               standardEnv + "BUILDER=v2\n",
+		"ubuntu/24.04/docker-compose.yml": standardCompose,
+		"ubuntu/22.04/.env":               "VERSION=v0.4.0\nIMAGE=ubuntu-22.04\n",
+		"ubuntu/22.04/docker-compose.yml": standardCompose,
+	})
+	ix, err := Generate(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2 := ix.Env("ubuntu/24.04")
+	v1 := ix.Env("ubuntu/22.04")
+	if v2 == nil || v2.BuilderVersion != 2 || v2.EffectiveBuilderVersion() != 2 {
+		t.Fatalf("expected ubuntu/24.04 builder_version=2, got %+v", v2)
+	}
+	if v1 == nil || v1.BuilderVersion != 0 || v1.EffectiveBuilderVersion() != 1 {
+		t.Fatalf("expected ubuntu/22.04 omitted builder_version (effective 1), got %+v", v1)
+	}
+	raw, err := MarshalIndex(ix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte(`"builder_version": 2`)) {
+		t.Fatalf("expected builder_version: 2 in JSON:\n%s", string(raw))
 	}
 }
 
