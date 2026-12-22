@@ -48,6 +48,7 @@ type BuildOutput struct {
 	LayerFormat  spec.DiskFormat
 	LayerSHA256  string
 	LayerBytes   int64
+	Warnings     []string
 }
 
 // Build executes an unprivileged streaming OCI-layout-to-v2-bundle build.
@@ -231,6 +232,7 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 		ReadyProbes: []string{"tcp://127.0.0.1:22"},
 	}
 
+	var buildWarnings []string
 	if isIncremental {
 		guestSpec = parentManifest.Guest
 		if !req.SkipGuestInject {
@@ -238,6 +240,7 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 			// delta overrides (plus strip container sentinels if re-introduced).
 			tree.StripPath("/.dockerenv")
 			tree.StripPath("/usr/sbin/policy-rc.d")
+			fsstream.StripEmptyResolvConf(tree)
 			if req.Hostname != "" {
 				if err := tree.PutFile("/etc/hostname", []byte(req.Hostname+"\n"), 0o644); err != nil {
 					return nil, err
@@ -260,7 +263,7 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 			}
 		}
 	} else if !req.SkipGuestInject {
-		_, detectedInit, err := fsstream.ApplyGuestDefaults(tree, openers, fsstream.GuestInjectConfig{
+		injRes, err := fsstream.ApplyGuestDefaults(tree, openers, fsstream.GuestInjectConfig{
 			Hostname:         req.Hostname,
 			Console:          console,
 			SSHAuthorizedKey: req.SSHAuthorizedKey,
@@ -268,7 +271,8 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 		if err != nil {
 			return nil, fmt.Errorf("inject guest defaults: %w", err)
 		}
-		guestSpec.Init = detectedInit
+		guestSpec.Init = injRes.InitPath
+		buildWarnings = append(buildWarnings, injRes.Warnings...)
 	}
 
 	// Step 3: Resolve runtime data mounts (inherited + auto-detected empty + explicit).
@@ -366,6 +370,7 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 		LayerFormat: diskRes.Format,
 		LayerSHA256: diskRes.SHA256,
 		LayerBytes:  diskRes.SizeBytes,
+		Warnings:    buildWarnings,
 	}
 
 	// Skip vm-manifest.json assembly when building kernel-less synthetic fixtures.

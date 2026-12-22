@@ -265,7 +265,7 @@ func TestDetectGuestInitAndApplyDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MergeLayers: %v", err)
 	}
-	kind, initPath, err := ApplyGuestDefaults(tree, openers, GuestInjectConfig{
+	res, err := ApplyGuestDefaults(tree, openers, GuestInjectConfig{
 		Hostname:         "test-vm",
 		Console:          "ttyS0",
 		SSHAuthorizedKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest test@dqd",
@@ -273,8 +273,8 @@ func TestDetectGuestInitAndApplyDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApplyGuestDefaults: %v", err)
 	}
-	if kind != InitSystemd || initPath != "/sbin/init" {
-		t.Fatalf("got kind=%q init=%q, want systemd /sbin/init", kind, initPath)
+	if res.InitKind != InitSystemd || res.InitPath != "/sbin/init" {
+		t.Fatalf("got kind=%q init=%q, want systemd /sbin/init", res.InitKind, res.InitPath)
 	}
 	if _, exists := tree.Nodes[".dockerenv"]; exists {
 		t.Fatal(".dockerenv was not stripped")
@@ -349,6 +349,143 @@ func TestOpaqueXattrPreservedAcrossLaterLayers(t *testing.T) {
 	if n.Mode&0o777 != 0o750 {
 		t.Fatalf("expected updated dir mode 0750, got %#o", n.Mode)
 	}
+}
+
+func TestSystemdResolvedDeclarativeInjection(t *testing.T) {
+	t.Run("strips_empty_stub_and_configures_stub_free_resolved", func(t *testing.T) {
+		l0 := buildTarBytes(t, []tarEntrySpec{
+			{hdr: tar.Header{Name: "etc/resolv.conf", Mode: 0o644}}, // 0-byte Docker stub
+			{hdr: tar.Header{Name: "usr/lib/systemd/systemd", Mode: 0o755}, body: []byte("systemd")},
+			{hdr: tar.Header{Name: "usr/lib/systemd/system/serial-getty@.service", Mode: 0o644}},
+			{hdr: tar.Header{Name: "usr/lib/systemd/system/systemd-networkd.service", Mode: 0o644}},
+			{hdr: tar.Header{Name: "usr/lib/systemd/system/systemd-resolved.service", Mode: 0o644}},
+		})
+		openers := []LayerOpener{memLayer(l0)}
+		tree, err := MergeLayers(openers, MergeOptions{})
+		if err != nil {
+			t.Fatalf("MergeLayers: %v", err)
+		}
+		res, err := ApplyGuestDefaults(tree, openers, GuestInjectConfig{Hostname: "u24"})
+		if err != nil {
+			t.Fatalf("ApplyGuestDefaults: %v", err)
+		}
+		if len(res.Warnings) != 0 {
+			t.Fatalf("unexpected warnings: %v", res.Warnings)
+		}
+		rn := tree.Nodes["etc/resolv.conf"]
+		if rn == nil || rn.Typeflag != tar.TypeSymlink || rn.Linkname != "../run/systemd/resolve/resolv.conf" {
+			t.Fatalf("expected /etc/resolv.conf symlink to upstream resolv.conf, got %+v", rn)
+		}
+		if ln := tree.Nodes["etc/systemd/system/sysinit.target.wants/systemd-resolved.service"]; ln == nil || ln.Typeflag != tar.TypeSymlink {
+			t.Fatalf("expected sysinit.target.wants/systemd-resolved.service symlink, got %+v", ln)
+		}
+		if ln := tree.Nodes["etc/systemd/system/dbus-org.freedesktop.resolve1.service"]; ln == nil || ln.Typeflag != tar.TypeSymlink {
+			t.Fatalf("expected dbus-org.freedesktop.resolve1.service alias symlink, got %+v", ln)
+		}
+		dropIn := tree.Nodes["etc/systemd/resolved.conf.d/10-dqd.conf"]
+		if dropIn == nil || !bytes.Contains(dropIn.Group.Payload.Inline, []byte("DNSStubListener=no")) {
+			t.Fatalf("expected DNSStubListener=no drop-in, got %+v", dropIn)
+		}
+		tmpf := tree.Nodes["etc/tmpfiles.d/systemd-resolve.conf"]
+		if tmpf == nil || !bytes.Contains(tmpf.Group.Payload.Inline, []byte("../run/systemd/resolve/resolv.conf")) {
+			t.Fatalf("expected tmpfiles.d/systemd-resolve.conf override, got %+v", tmpf)
+		}
+	})
+
+	t.Run("redirects_existing_stub_resolv_symlink", func(t *testing.T) {
+		l0 := buildTarBytes(t, []tarEntrySpec{
+			{hdr: tar.Header{Name: "etc/resolv.conf", Typeflag: tar.TypeSymlink, Linkname: "../run/systemd/resolve/stub-resolv.conf"}},
+			{hdr: tar.Header{Name: "usr/lib/systemd/systemd", Mode: 0o755}, body: []byte("systemd")},
+			{hdr: tar.Header{Name: "usr/lib/systemd/system/serial-getty@.service", Mode: 0o644}},
+			{hdr: tar.Header{Name: "usr/lib/systemd/system/systemd-networkd.service", Mode: 0o644}},
+			{hdr: tar.Header{Name: "usr/lib/systemd/system/systemd-resolved.service", Mode: 0o644}},
+		})
+		openers := []LayerOpener{memLayer(l0)}
+		tree, err := MergeLayers(openers, MergeOptions{})
+		if err != nil {
+			t.Fatalf("MergeLayers: %v", err)
+		}
+		if _, err := ApplyGuestDefaults(tree, openers, GuestInjectConfig{Hostname: "u22"}); err != nil {
+			t.Fatalf("ApplyGuestDefaults: %v", err)
+		}
+		rn := tree.Nodes["etc/resolv.conf"]
+		if rn == nil || rn.Typeflag != tar.TypeSymlink || rn.Linkname != "../run/systemd/resolve/resolv.conf" {
+			t.Fatalf("expected stub-resolv.conf symlink redirected to resolv.conf, got %+v", rn)
+		}
+	})
+
+	t.Run("preserves_non_empty_custom_resolv_conf", func(t *testing.T) {
+		custom := []byte("nameserver 192.0.2.53\n")
+		l0 := buildTarBytes(t, []tarEntrySpec{
+			{hdr: tar.Header{Name: "etc/resolv.conf", Mode: 0o644}, body: custom},
+			{hdr: tar.Header{Name: "usr/lib/systemd/systemd", Mode: 0o755}, body: []byte("systemd")},
+			{hdr: tar.Header{Name: "usr/lib/systemd/system/serial-getty@.service", Mode: 0o644}},
+			{hdr: tar.Header{Name: "usr/lib/systemd/system/systemd-networkd.service", Mode: 0o644}},
+			{hdr: tar.Header{Name: "usr/lib/systemd/system/systemd-resolved.service", Mode: 0o644}},
+		})
+		openers := []LayerOpener{memLayer(l0)}
+		tree, err := MergeLayers(openers, MergeOptions{})
+		if err != nil {
+			t.Fatalf("MergeLayers: %v", err)
+		}
+		if _, err := ApplyGuestDefaults(tree, openers, GuestInjectConfig{Hostname: "custom"}); err != nil {
+			t.Fatalf("ApplyGuestDefaults: %v", err)
+		}
+		rn := tree.Nodes["etc/resolv.conf"]
+		if rn == nil || rn.Typeflag != tar.TypeReg || !bytes.Equal(rn.Group.Payload.Inline, custom) {
+			t.Fatalf("expected custom /etc/resolv.conf preserved, got %+v", rn)
+		}
+		tmpf := tree.Nodes["etc/tmpfiles.d/systemd-resolve.conf"]
+		if tmpf == nil || bytes.Contains(tmpf.Group.Payload.Inline, []byte("L!")) {
+			t.Fatalf("expected non-clobbering tmpfiles.d/systemd-resolve.conf, got %+v", tmpf)
+		}
+	})
+
+	t.Run("warns_when_networkd_enabled_without_resolved_or_static_resolv", func(t *testing.T) {
+		l0 := buildTarBytes(t, []tarEntrySpec{
+			{hdr: tar.Header{Name: "etc/resolv.conf", Mode: 0o644}}, // 0-byte Docker stub
+			{hdr: tar.Header{Name: "usr/lib/systemd/systemd", Mode: 0o755}, body: []byte("systemd")},
+			{hdr: tar.Header{Name: "usr/lib/systemd/system/serial-getty@.service", Mode: 0o644}},
+			{hdr: tar.Header{Name: "usr/lib/systemd/system/systemd-networkd.service", Mode: 0o644}},
+		})
+		openers := []LayerOpener{memLayer(l0)}
+		tree, err := MergeLayers(openers, MergeOptions{})
+		if err != nil {
+			t.Fatalf("MergeLayers: %v", err)
+		}
+		res, err := ApplyGuestDefaults(tree, openers, GuestInjectConfig{Hostname: "minimal"})
+		if err != nil {
+			t.Fatalf("ApplyGuestDefaults: %v", err)
+		}
+		if _, exists := tree.Nodes["etc/resolv.conf"]; exists {
+			t.Fatal("expected 0-byte /etc/resolv.conf stub to be stripped")
+		}
+		if len(res.Warnings) == 0 {
+			t.Fatal("expected warning when systemd-networkd is enabled without systemd-resolved or static /etc/resolv.conf")
+		}
+	})
+
+	t.Run("no_warning_when_networkmanager_or_static_resolv_present", func(t *testing.T) {
+		l0 := buildTarBytes(t, []tarEntrySpec{
+			{hdr: tar.Header{Name: "etc/resolv.conf", Mode: 0o644}}, // 0-byte Docker stub
+			{hdr: tar.Header{Name: "usr/lib/systemd/systemd", Mode: 0o755}, body: []byte("systemd")},
+			{hdr: tar.Header{Name: "usr/lib/systemd/system/serial-getty@.service", Mode: 0o644}},
+			{hdr: tar.Header{Name: "usr/lib/systemd/system/systemd-networkd.service", Mode: 0o644}},
+			{hdr: tar.Header{Name: "usr/lib/systemd/system/NetworkManager.service", Mode: 0o644}},
+		})
+		openers := []LayerOpener{memLayer(l0)}
+		tree, err := MergeLayers(openers, MergeOptions{})
+		if err != nil {
+			t.Fatalf("MergeLayers: %v", err)
+		}
+		res, err := ApplyGuestDefaults(tree, openers, GuestInjectConfig{Hostname: "nm"})
+		if err != nil {
+			t.Fatalf("ApplyGuestDefaults: %v", err)
+		}
+		if len(res.Warnings) != 0 {
+			t.Fatalf("unexpected warning when NetworkManager is present: %v", res.Warnings)
+		}
+	})
 }
 
 
