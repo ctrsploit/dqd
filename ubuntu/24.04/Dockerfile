@@ -17,21 +17,27 @@ ARG BASE_IMAGE=ubuntu:${VERSION_UBUNTU}
 FROM ${BASE_IMAGE} AS build
 ARG SSH_PASSWORD
 ARG SSH_PUB_KEY
-
-# install common packages
-RUN apt update && \
-  DEBIAN_FRONTEND=noninteractive apt install -y xterm vim jq && \
-  rm -rf /var/lib/apt/lists/*
-
-# ssh
-RUN apt update && \
-  DEBIAN_FRONTEND=noninteractive apt install -y openssh-server && \
-  rm -rf /var/lib/apt/lists/* && \
-  echo "PermitRootLogin yes" >> /etc/ssh/sshd_config
-
-# password
-RUN echo root:root | chpasswd && \
-  echo ${SSH_PUB_KEY} >> /root/.ssh/authorized_keys
-
 ARG HOSTNAME
-RUN echo "${HOSTNAME}" > /etc/hostname
+
+# install kernel, init, networking, ssh, and common packages (v2-ready rootfs)
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        linux-image-virtual \
+        systemd \
+        systemd-sysv \
+        udev \
+        iproute2 \
+        dhcpcd-base \
+        ca-certificates \
+        openssh-server \
+        xterm \
+        vim \
+        jq && \
+    rm -rf /var/lib/apt/lists/* && \
+    echo "PermitRootLogin yes" >> /etc/ssh/sshd_config && \
+    echo "root:${SSH_PASSWORD}" | chpasswd && \
+    mkdir -p /root/.ssh && \
+    chmod 700 /root/.ssh && \
+    echo "${SSH_PUB_KEY}" >> /root/.ssh/authorized_keys && \
+    chmod 600 /root/.ssh/authorized_keys && \
+    echo "${HOSTNAME}" > /etc/hostname
