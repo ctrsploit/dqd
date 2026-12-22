@@ -9,6 +9,7 @@ RUN apt-get update && \
         systemd \
         systemd-sysv \
         udev \
+        systemd-resolved \
         openssh-server \
         kmod \
         iproute2 \

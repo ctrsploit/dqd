@@ -1,13 +1,15 @@
 # ubuntu 24.04
 
 * dqd: 
-	* ghcr.io/ctrsploit/ubuntu-24.04:latest -> ghcr.io/ctrsploit/ubuntu-24.04:v0.5.0
+	* ghcr.io/ctrsploit/ubuntu-24.04:latest -> ghcr.io/ctrsploit/ubuntu-24.04:v0.5.1
+	* ghcr.io/ctrsploit/ubuntu-24.04:v0.5.1 (builder v2, systemd-resolved DNS)
 	* ghcr.io/ctrsploit/ubuntu-24.04:v0.5.0 (builder v2)
 	* ghcr.io/ctrsploit/ubuntu-24.04:v0.4.0
 	* ssst0n3/docker_archive:ubuntu-24.04_v0.3.0
 	* ssst0n3/docker_archive:ubuntu-24.04_v0.2.0
 	* ssst0n3/docker_archive:ubuntu-24.04_v0.1.0
 * ctr: 
+	* ghcr.io/ctrsploit/ubuntu-24.04:ctr_v0.5.1: v2-ready rootfs (kernel + systemd + systemd-resolved + ssh)
 	* ghcr.io/ctrsploit/ubuntu-24.04:ctr_v0.5.0: v2-ready rootfs (kernel + systemd + ssh)
 	* ghcr.io/ctrsploit/ubuntu-24.04:ctr_v0.4.0: migrate to dqd project
 	* ssst0n3/docker_archive:ctr_ubuntu-24.04_v0.3.0: install built-in ssh key
@@ -61,5 +63,5 @@ make all ENV=ubuntu/24.04
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/ubuntu-24.04:ctr_v0.5.0
+FROM ghcr.io/ctrsploit/ubuntu-24.04:ctr_v0.5.1
 ```

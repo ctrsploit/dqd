@@ -1,6 +1,7 @@
 package fsstream
 
 import (
+	"archive/tar"
 	"fmt"
 	"strings"
 )
@@ -48,21 +49,50 @@ func DetectGuestInit(tree *Tree) (kind GuestInitKind, initPath string) {
 	}
 }
 
+// GuestInjectResult reports detected init metadata and non-fatal diagnostics
+// emitted during static guest configuration injection.
+type GuestInjectResult struct {
+	InitKind GuestInitKind
+	InitPath string
+	Warnings []string
+}
+
+// StripEmptyResolvConf removes a 0-byte regular /etc/resolv.conf placeholder
+// exported by container runtimes, while preserving non-empty user files and
+// symlinks.
+func StripEmptyResolvConf(tree *Tree) bool {
+	n, ok := tree.Nodes["etc/resolv.conf"]
+	if !ok {
+		return false
+	}
+	if (n.Typeflag == tar.TypeReg || n.Typeflag == tar.TypeRegA) &&
+		n.Group != nil && n.Group.Payload != nil && n.Group.Payload.Size == 0 {
+		return tree.StripPath("/etc/resolv.conf")
+	}
+	return false
+}
+
 // ApplyGuestDefaults performs declarative static configuration injection:
 // removes container-only sentinels, writes clean /etc/fstab, hostname, hosts,
-// serial console getty, basic DHCP networking, and root SSH authorized_keys.
-func ApplyGuestDefaults(tree *Tree, layers []LayerOpener, cfg GuestInjectConfig) (GuestInitKind, string, error) {
+// serial console getty, basic DHCP networking, stub-free systemd-resolved
+// configuration when installed, and root SSH authorized_keys.
+func ApplyGuestDefaults(tree *Tree, layers []LayerOpener, cfg GuestInjectConfig) (*GuestInjectResult, error) {
 	initKind, initPath := DetectGuestInit(tree)
+	res := &GuestInjectResult{
+		InitKind: initKind,
+		InitPath: initPath,
+	}
 
-	// Remove Docker container sentinels that block service startup inside a VM.
+	// Remove Docker container sentinels that block service startup or shadow DNS inside a VM.
 	tree.StripPath("/.dockerenv")
 	tree.StripPath("/usr/sbin/policy-rc.d")
+	StripEmptyResolvConf(tree)
 
 	// Write a minimal /etc/fstab so systemd/openrc never stalls waiting on stale
 	// host block UUIDs; root and /lib/modules/<kver> are mounted by dqd-init.
 	fstab := "# Managed by dqd-builder v2\n"
 	if err := tree.PutFile("/etc/fstab", []byte(fstab), 0o644); err != nil {
-		return "", "", err
+		return nil, err
 	}
 
 	hostname := strings.TrimSpace(cfg.Hostname)
@@ -72,7 +102,7 @@ func ApplyGuestDefaults(tree *Tree, layers []LayerOpener, cfg GuestInjectConfig)
 				return relPath == "etc/hostname"
 			})
 			if err != nil {
-				return "", "", fmt.Errorf("read existing /etc/hostname: %w", err)
+				return nil, fmt.Errorf("read existing /etc/hostname: %w", err)
 			}
 			hostname = strings.TrimSpace(string(existing["etc/hostname"]))
 		}
@@ -81,26 +111,26 @@ func ApplyGuestDefaults(tree *Tree, layers []LayerOpener, cfg GuestInjectConfig)
 		hostname = "dqd-vm"
 	}
 	if err := tree.PutFile("/etc/hostname", []byte(hostname+"\n"), 0o644); err != nil {
-		return "", "", err
+		return nil, err
 	}
 	hosts := fmt.Sprintf("127.0.0.1 localhost %s\n::1 localhost ip6-localhost ip6-loopback\n", hostname)
 	if err := tree.PutFile("/etc/hosts", []byte(hosts), 0o644); err != nil {
-		return "", "", err
+		return nil, err
 	}
 
 	if cfg.SSHAuthorizedKey != "" {
 		if err := tree.PutDir("/root", 0o700); err != nil {
-			return "", "", err
+			return nil, err
 		}
 		if err := tree.PutDir("/root/.ssh", 0o700); err != nil {
-			return "", "", err
+			return nil, err
 		}
 		keyContent := strings.TrimSpace(cfg.SSHAuthorizedKey) + "\n"
 		if err := tree.PutFile("/root/.ssh/authorized_keys", []byte(keyContent), 0o600); err != nil {
-			return "", "", err
+			return nil, err
 		}
 		if err := configureSSHD(tree, layers); err != nil {
-			return "", "", err
+			return nil, err
 		}
 	}
 
@@ -111,16 +141,18 @@ func ApplyGuestDefaults(tree *Tree, layers []LayerOpener, cfg GuestInjectConfig)
 
 	switch initKind {
 	case InitSystemd:
-		if err := injectSystemdDefaults(tree, console); err != nil {
-			return "", "", err
+		warnings, err := injectSystemdDefaults(tree, console)
+		if err != nil {
+			return nil, err
 		}
+		res.Warnings = append(res.Warnings, warnings...)
 	case InitOpenRC:
 		if err := injectOpenRCDefaults(tree, console); err != nil {
-			return "", "", err
+			return nil, err
 		}
 	}
 
-	return initKind, initPath, nil
+	return res, nil
 }
 
 func configureSSHD(tree *Tree, layers []LayerOpener) error {
@@ -148,7 +180,9 @@ func configureSSHD(tree *Tree, layers []LayerOpener) error {
 	return nil
 }
 
-func injectSystemdDefaults(tree *Tree, console string) error {
+func injectSystemdDefaults(tree *Tree, console string) ([]string, error) {
+	var warnings []string
+
 	// Ensure serial console getty is enabled.
 	serialUnit := "/lib/systemd/system/serial-getty@.service"
 	if _, ok := tree.Nodes["usr/lib/systemd/system/serial-getty@.service"]; ok {
@@ -156,17 +190,39 @@ func injectSystemdDefaults(tree *Tree, console string) error {
 	}
 	wantSerial := fmt.Sprintf("/etc/systemd/system/getty.target.wants/serial-getty@%s.service", console)
 	if err := tree.PutSymlink(wantSerial, serialUnit); err != nil {
-		return err
+		return nil, err
 	}
 
 	// Configure DHCP on primary virtio NIC when systemd-networkd is present.
-	if _, hasNetworkd := tree.Nodes["lib/systemd/system/systemd-networkd.service"]; hasNetworkd {
+	hasNetworkd := false
+	if _, ok := tree.Nodes["lib/systemd/system/systemd-networkd.service"]; ok {
+		hasNetworkd = true
 		if err := enableSystemdNetworkd(tree, "/lib/systemd/system/systemd-networkd.service"); err != nil {
-			return err
+			return nil, err
 		}
-	} else if _, hasUsrNetworkd := tree.Nodes["usr/lib/systemd/system/systemd-networkd.service"]; hasUsrNetworkd {
+	} else if _, ok := tree.Nodes["usr/lib/systemd/system/systemd-networkd.service"]; ok {
+		hasNetworkd = true
 		if err := enableSystemdNetworkd(tree, "/usr/lib/systemd/system/systemd-networkd.service"); err != nil {
-			return err
+			return nil, err
+		}
+	}
+
+	// Configure stub-free systemd-resolved when installed so DHCP DNS flows to
+	// /etc/resolv.conf without exposing 127.0.0.53 (avoids container 8.8.8.8
+	// fallback and K8s CoreDNS loop issues).
+	resolvedUnit := ""
+	if _, ok := tree.Nodes["usr/lib/systemd/system/systemd-resolved.service"]; ok {
+		resolvedUnit = "/usr/lib/systemd/system/systemd-resolved.service"
+	} else if _, ok := tree.Nodes["lib/systemd/system/systemd-resolved.service"]; ok {
+		resolvedUnit = "/lib/systemd/system/systemd-resolved.service"
+	}
+	if resolvedUnit != "" {
+		if err := enableSystemdResolved(tree, resolvedUnit); err != nil {
+			return nil, err
+		}
+	} else if hasNetworkd && !hasAlternativeDNSManager(tree) {
+		if _, hasResolv := tree.Nodes["etc/resolv.conf"]; !hasResolv {
+			warnings = append(warnings, "systemd-networkd enabled without systemd-resolved or non-empty /etc/resolv.conf; guest DNS will not populate automatically (install systemd-resolved or provide a static /etc/resolv.conf)")
 		}
 	}
 
@@ -183,12 +239,12 @@ func injectSystemdDefaults(tree *Tree, console string) error {
 	} {
 		if _, ok := tree.Nodes[cand.rel]; ok {
 			if err := tree.PutSymlink(cand.want, cand.target); err != nil {
-				return err
+				return nil, err
 			}
 			break
 		}
 	}
-	return nil
+	return warnings, nil
 }
 
 func enableSystemdNetworkd(tree *Tree, unitTarget string) error {
@@ -197,6 +253,64 @@ func enableSystemdNetworkd(tree *Tree, unitTarget string) error {
 		return err
 	}
 	return tree.PutSymlink("/etc/systemd/system/multi-user.target.wants/systemd-networkd.service", unitTarget)
+}
+
+func enableSystemdResolved(tree *Tree, unitTarget string) error {
+	if err := tree.PutSymlink("/etc/systemd/system/sysinit.target.wants/systemd-resolved.service", unitTarget); err != nil {
+		return err
+	}
+	if err := tree.PutSymlink("/etc/systemd/system/dbus-org.freedesktop.resolve1.service", unitTarget); err != nil {
+		return err
+	}
+
+	// Disable local 127.0.0.53 stub listener, LLMNR, and mDNS unless image already
+	// provides this drop-in.
+	if _, exists := tree.Nodes["etc/systemd/resolved.conf.d/10-dqd.conf"]; !exists {
+		const resolvedDropIn = "# Managed by dqd-builder v2\n[Resolve]\nDNSStubListener=no\nLLMNR=no\nMulticastDNS=no\n"
+		if err := tree.PutFile("/etc/systemd/resolved.conf.d/10-dqd.conf", []byte(resolvedDropIn), 0o644); err != nil {
+			return err
+		}
+	}
+
+	const upstreamResolvTarget = "../run/systemd/resolve/resolv.conf"
+	resolvNode, hasResolv := tree.Nodes["etc/resolv.conf"]
+	isStubSymlink := hasResolv && resolvNode.Typeflag == tar.TypeSymlink &&
+		(resolvNode.Linkname == "../run/systemd/resolve/stub-resolv.conf" ||
+			resolvNode.Linkname == "/run/systemd/resolve/stub-resolv.conf")
+
+	if !hasResolv || isStubSymlink {
+		if err := tree.PutSymlink("/etc/resolv.conf", upstreamResolvTarget); err != nil {
+			return err
+		}
+		if _, exists := tree.Nodes["etc/tmpfiles.d/systemd-resolve.conf"]; !exists {
+			const tmpfilesConf = "# Managed by dqd-builder v2\nL! /etc/resolv.conf - - - - ../run/systemd/resolve/resolv.conf\n"
+			if err := tree.PutFile("/etc/tmpfiles.d/systemd-resolve.conf", []byte(tmpfilesConf), 0o644); err != nil {
+				return err
+			}
+		}
+	} else if _, exists := tree.Nodes["etc/tmpfiles.d/systemd-resolve.conf"]; !exists {
+		// Preserve user-provided custom /etc/resolv.conf against /usr/lib/tmpfiles.d/systemd-resolve.conf.
+		const preserveConf = "# Managed by dqd-builder v2: preserve custom /etc/resolv.conf\n"
+		if err := tree.PutFile("/etc/tmpfiles.d/systemd-resolve.conf", []byte(preserveConf), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func hasAlternativeDNSManager(tree *Tree) bool {
+	for _, rel := range []string{
+		"usr/lib/systemd/system/NetworkManager.service",
+		"lib/systemd/system/NetworkManager.service",
+		"usr/lib/systemd/system/dhcpcd.service",
+		"lib/systemd/system/dhcpcd.service",
+		"etc/network/interfaces",
+	} {
+		if _, ok := tree.Nodes[rel]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func injectOpenRCDefaults(tree *Tree, console string) error {

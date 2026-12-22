@@ -150,6 +150,9 @@ func runBuild(args []string) error {
 		return err
 	}
 
+	for _, w := range out.Warnings {
+		fmt.Fprintf(os.Stderr, "warn: %s\n", w)
+	}
 	fmt.Printf("layer=%s format=%s size=%d sha256=%s\n", out.LayerPath, out.LayerFormat, out.LayerBytes, out.LayerSHA256)
 	if out.ManifestPath != "" {
 		fmt.Printf("manifest=%s kernel=%s layers=%d data_mounts=%d\n",
