@@ -3,10 +3,14 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/ctrsploit/dqd/cli/pkg/compose"
+	"github.com/ctrsploit/dqd/cli/pkg/docker"
+	"github.com/ctrsploit/dqd/cli/pkg/dqdpaths"
 	"github.com/ctrsploit/dqd/cli/pkg/resolve"
 )
 
@@ -15,7 +19,14 @@ import (
 // absent flag = auto (KVM device + overlay present), --kvm=true
 // enforces both, --kvm=false forces plain emulation.
 func (a *App) upCmd() *cobra.Command {
-	var kvm string
+	var (
+		kvm        string
+		kernelSpec string
+		cmdline    string
+		gdb        bool
+		gdbWait    bool
+		reset      bool
+	)
 	cmd := &cobra.Command{
 		Use:               "up <env>",
 		Short:             "Start an environment (docker compose up -d)",
@@ -36,6 +47,65 @@ func (a *App) upCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+
+			enableGDB := gdb || gdbWait
+			hasV2Overrides := strings.TrimSpace(kernelSpec) != "" || strings.TrimSpace(cmdline) != "" || enableGDB || reset
+			if res.Env.BuilderVersion == 2 || hasV2Overrides {
+				var absKernelDir, kernelRef string
+				if strings.TrimSpace(kernelSpec) != "" {
+					absKernelDir, kernelRef, err = resolveKernelSource(ctx(), kernelSpec, a.Stderr)
+					if err != nil {
+						return err
+					}
+					if kernelRef != "" {
+						a.eprintf("# kernel: %s (cached at %s)\n", kernelRef, absKernelDir)
+					}
+				}
+
+				stateDir, err := dqdpaths.StateDir(res.Env.Project)
+				if err != nil {
+					return fmt.Errorf("resolve state dir: %w", err)
+				}
+				if err := os.MkdirAll(stateDir, 0o755); err != nil {
+					return fmt.Errorf("mkdir state dir: %w", err)
+				}
+				if reset {
+					c := ctx()
+					if ctr, cerr := findProjectContainer(c, res.Env.Project, true); cerr == nil && ctr != nil && ctr.State == "running" {
+						if serr := docker.StopContainer(c, ctr.Name); serr != nil {
+							return fmt.Errorf("stop running container before reset: %w", serr)
+						}
+					}
+					if _, err := wipeStateDisks(stateDir); err != nil {
+						return fmt.Errorf("reset writable disk: %w", err)
+					}
+				}
+
+				svcName := primaryServiceName(res.Env.Services)
+				overridePath := filepath.Join(stateDir, "override.yml")
+				opts := v2UpOverrides{
+					Service:   svcName,
+					StateDir:  stateDir,
+					KernelDir: absKernelDir,
+					Cmdline:   strings.TrimSpace(cmdline),
+					EnableGDB: enableGDB,
+					GDBWait:   gdbWait,
+				}
+				if err := writeV2ComposeOverride(overridePath, opts); err != nil {
+					return err
+				}
+				if err := saveRuntimeState(stateDir, runtimeState{
+					KernelDir: absKernelDir,
+					KernelRef: kernelRef,
+					Cmdline:   opts.Cmdline,
+					GDB:       enableGDB,
+					Service:   svcName,
+				}); err != nil {
+					return err
+				}
+				files.ExtraFiles = append(files.ExtraFiles, overridePath)
+			}
+
 			a.eprintf("# source: %s (%s)\n", args[0], res.Source)
 			if err := compose.Up(ctx(), files); err != nil {
 				return err
@@ -44,10 +114,26 @@ func (a *App) upCmd() *cobra.Command {
 			if res.Env.SSHPort != "" {
 				a.printf("connect: %s ssh %s  (port %s)\n", a.Identity.Name, args[0], res.Env.SSHPort)
 			}
+			if enableGDB {
+				if byProj, err := docker.RunningByProject(ctx()); err == nil {
+					if ctrs := byProj[res.Env.Project]; len(ctrs) > 0 {
+						if ctr := docker.PickServiceContainer(ctrs); ctr != nil {
+							if port, perr := docker.HostPort(ctx(), ctr.Name, "1234"); perr == nil {
+								a.printf("gdb stub: 127.0.0.1:%s  (connect: %s gdb %s)\n", port, a.Identity.Name, args[0])
+							}
+						}
+					}
+				}
+			}
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&kvm, "kvm", "", "true|false; default auto-detects /dev/kvm + kvm overlay")
+	cmd.Flags().StringVar(&kernelSpec, "kernel", "", "external v2 Kernel Bundle (local host directory or OCI image ref; overrides guest kernel without rebuilding rootfs)")
+	cmd.Flags().StringVar(&cmdline, "cmdline", "", "extra kernel command line parameters appended at boot (e.g. 'nokaslr')")
+	cmd.Flags().BoolVar(&gdb, "gdb", false, "enable QEMU GDB stub on a non-conflicting ephemeral localhost port")
+	cmd.Flags().BoolVar(&gdbWait, "gdb-wait", false, "implies --gdb and pauses guest CPU at boot (-S) until GDB attaches")
+	cmd.Flags().BoolVar(&reset, "reset", false, "wipe writable disk before booting")
 	_ = cmd.RegisterFlagCompletionFunc("kvm", kvmFlagCompletion)
 	return cmd
 }

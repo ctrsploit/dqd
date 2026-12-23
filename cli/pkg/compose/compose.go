@@ -22,8 +22,9 @@ const (
 
 // Files describes the compose files of a resolved environment dir.
 type Files struct {
-	Dir string // directory containing the compose files
-	KVM bool   // include the docker-compose.kvm.yml overlay
+	Dir        string   // directory containing the compose files
+	KVM        bool     // include the docker-compose.kvm.yml overlay
+	ExtraFiles []string // optional additional -f override files (e.g. v2 kernel/gdb/state overlay)
 }
 
 // Args builds the docker compose argument prefix for these files.
@@ -31,6 +32,11 @@ func (f Files) Args() []string {
 	args := []string{"compose", "-f", filepath.Join(f.Dir, composeName)}
 	if f.KVM {
 		args = append(args, "-f", filepath.Join(f.Dir, kvmName))
+	}
+	for _, ef := range f.ExtraFiles {
+		if ef != "" {
+			args = append(args, "-f", ef)
+		}
 	}
 	return args
 }
@@ -49,6 +55,16 @@ func Up(ctx context.Context, f Files) error {
 // Down runs `docker compose down`.
 func Down(ctx context.Context, f Files) error {
 	return run(ctx, f, "down")
+}
+
+// Stop runs `docker compose stop -t 2`.
+func Stop(ctx context.Context, f Files) error {
+	return run(ctx, f, "stop", "-t", "2")
+}
+
+// Start runs `docker compose start`.
+func Start(ctx context.Context, f Files) error {
+	return run(ctx, f, "start")
 }
 
 // Logs runs `docker compose logs` with the extra args (e.g. -f).

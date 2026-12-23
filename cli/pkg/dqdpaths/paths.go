@@ -64,3 +64,24 @@ func KeysDir() (string, error) {
 	}
 	return filepath.Join(dir, "keys"), nil
 }
+
+// StateDir returns the persistent writable VM state directory for one compose
+// project (<CacheDir>/state/<project>), holding dqd-root-rw.qcow2, snapshots/,
+// and generated compose override files.
+func StateDir(project string) (string, error) {
+	dir, err := CacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "state", project), nil
+}
+
+// KernelCacheDir returns the host cache directory for extracted vmlinux debug
+// binaries (<CacheDir>/kernels).
+func KernelCacheDir() (string, error) {
+	dir, err := CacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "kernels"), nil
+}

@@ -10,8 +10,11 @@ import (
 
 	"github.com/ctrsploit/dqd/builder"
 	"github.com/ctrsploit/dqd/builder/internal/disk"
+	"github.com/ctrsploit/dqd/builder/internal/fsstream"
+	"github.com/ctrsploit/dqd/builder/internal/kernel"
 	"github.com/ctrsploit/dqd/builder/internal/oci"
 	"github.com/ctrsploit/dqd/builder/spec"
+	"io"
 )
 
 type stringSliceFlag []string
@@ -32,6 +35,10 @@ func main() {
 	switch os.Args[1] {
 	case "build":
 		err = runBuild(os.Args[2:])
+	case "kernel-bundle":
+		err = runKernelBundle(os.Args[2:])
+	case "pack-kernel":
+		err = runPackKernel(os.Args[2:])
 	case "pack":
 		err = runPack(os.Args[2:])
 	case "pull":
@@ -62,6 +69,8 @@ func usage() {
 
 Commands:
   build            Build a base or incremental logical layer v2 bundle from an OCI Image Layout
+  kernel-bundle    Build or import a standalone Kernel Bundle from .deb/.rpm packages, OCI layout, or local kernel
+  pack-kernel      Package a standalone Kernel Bundle into a deterministic FROM-scratch OCI Image Layout
   pack             Assemble a deterministic multi-layer OCI Image Layout from runtime + v2 bundle
   pull             Pull an image from a registry directly into an OCI Image Layout
   push             Push an OCI Image Layout directly to a registry (with cross-repo blob mount)
@@ -208,6 +217,37 @@ func runPack(args []string) error {
 	fmt.Printf("packed=%s manifest=%s arch=%s layers=%d\n", res.OutOCIDir, res.ManifestDigest, res.Arch, len(res.Layers))
 	for _, l := range res.Layers {
 		fmt.Printf("  %-24s size=%-10d digest=%s\n", l.Role, l.SizeBytes, l.Digest)
+	}
+	return nil
+}
+
+func runPackKernel(args []string) error {
+	fs := flag.NewFlagSet("pack-kernel", flag.ContinueOnError)
+	var (
+		kernelDir      string
+		outOCI         string
+		includeDebug   bool
+		dockerLoadRefs stringSliceFlag
+	)
+	fs.StringVar(&kernelDir, "kernel-dir", "", "Path to standalone Kernel Bundle directory (required)")
+	fs.StringVar(&outOCI, "out-oci", "", "Output OCI Image Layout directory (required)")
+	fs.BoolVar(&includeDebug, "include-debug", false, "Include debug/vmlinux and debug/config as a separate OCI layer")
+	fs.Var(&dockerLoadRefs, "docker-load-ref", "Repeatable RepoTag to emit Docker-load compatible manifest.json")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	res, err := oci.PackKernel(oci.PackKernelRequest{
+		KernelBundleDir: kernelDir,
+		OutOCIDir:       outOCI,
+		IncludeDebug:    includeDebug,
+		DockerLoadRefs:  dockerLoadRefs,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("packed_kernel=%s manifest=%s arch=%s layers=%d\n", res.OutOCIDir, res.ManifestDigest, res.Arch, len(res.Layers))
+	for _, l := range res.Layers {
+		fmt.Printf("  %-28s size=%-10d digest=%s\n", l.Role, l.SizeBytes, l.Digest)
 	}
 	return nil
 }
@@ -363,6 +403,11 @@ func runValidate(args []string) error {
 				return err
 			}
 		}
+		if k.Debug != nil && k.Debug.Vmlinux != "" {
+			if err := check("debug.vmlinux", filepath.Join(kernelDir, filepath.FromSlash(k.Debug.Vmlinux)), k.Debug.VmlinuxSHA256); err != nil {
+				return err
+			}
+		}
 		for _, l := range m.RootfsLayers {
 			if err := check("layer "+l.ID, filepath.Join(baseDir, filepath.FromSlash(l.Path)), l.SHA256); err != nil {
 				return err
@@ -377,5 +422,151 @@ func runValidate(args []string) error {
 
 	fmt.Printf("ok: %s (arch=%s storage=%s kernel=%s layers=%d data_mounts=%d)\n",
 		manifestPath, m.Arch, m.StorageMode, k.Version, len(m.RootfsLayers), len(m.DataMounts))
+	return nil
+}
+
+func runKernelBundle(args []string) error {
+	fs := flag.NewFlagSet("kernel-bundle", flag.ContinueOnError)
+	var (
+		debPaths     stringSliceFlag
+		rpmPaths     stringSliceFlag
+		fromDir      string
+		fromOCI      string
+		kernelImage  string
+		modulesDir   string
+		vmlinuxPath  string
+		configPath   string
+		version      string
+		archStr      string
+		formatStr    string
+		outDir       string
+		tempDir      string
+		includeDebug bool
+	)
+	fs.Var(&debPaths, "from-deb", "Repeatable .deb/.ddeb kernel package path (image, modules, modules-extra, dbgsym)")
+	fs.Var(&rpmPaths, "from-rpm", "Repeatable .rpm kernel package path (kernel-core, kernel-modules, kernel-modules-extra, debuginfo)")
+	fs.StringVar(&fromDir, "from-dir", "", "Directory containing .deb/.ddeb or .rpm kernel packages")
+	fs.StringVar(&fromOCI, "from-oci", "", "Extract standalone Kernel Bundle from an OCI Image Layout directory")
+	fs.StringVar(&kernelImage, "kernel-image", "", "Local compiled kernel image (vmlinuz, bzImage, or arm64 Image)")
+	fs.StringVar(&modulesDir, "modules-dir", "", "Optional local /lib/modules/<kver> directory (omit for CONFIG_MODULES=n)")
+	fs.StringVar(&vmlinuxPath, "vmlinux", "", "Optional uncompressed vmlinux ELF with debug symbols")
+	fs.StringVar(&configPath, "config", "", "Optional kernel .config file")
+	fs.StringVar(&version, "version", "", "Optional kernel version string override (e.g. 6.8.0-79-generic)")
+	fs.StringVar(&archStr, "arch", string(spec.ArchAMD64), "Target architecture (amd64 or arm64)")
+	fs.StringVar(&formatStr, "format", "", "Preferred modules.img format (erofs or squashfs; default auto)")
+	fs.StringVar(&outDir, "out", "", "Output Kernel Bundle directory (required)")
+	fs.StringVar(&tempDir, "temp-dir", "", "Temporary spool directory (defaults to TMPDIR)")
+	fs.BoolVar(&includeDebug, "include-debug", true, "Auto-extract debug vmlinux/config when present in input packages or OCI layout")
+
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if outDir == "" {
+		return fmt.Errorf("--out is required")
+	}
+
+	if fromDir != "" {
+		entries, err := os.ReadDir(fromDir)
+		if err != nil {
+			return fmt.Errorf("read --from-dir %s: %w", fromDir, err)
+		}
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			full := filepath.Join(fromDir, e.Name())
+			switch {
+			case strings.HasSuffix(e.Name(), ".deb"), strings.HasSuffix(e.Name(), ".ddeb"):
+				debPaths = append(debPaths, full)
+			case strings.HasSuffix(e.Name(), ".rpm"):
+				rpmPaths = append(rpmPaths, full)
+			}
+		}
+	}
+
+	modes := 0
+	if len(debPaths) > 0 || len(rpmPaths) > 0 {
+		modes++
+	}
+	if fromOCI != "" {
+		modes++
+	}
+	if kernelImage != "" {
+		modes++
+	}
+	if modes != 1 {
+		return fmt.Errorf("specify exactly one input source: (--from-deb/--from-rpm/--from-dir), --from-oci, or --kernel-image")
+	}
+
+	arch := spec.Arch(archStr)
+	ctx := context.Background()
+	var (
+		res *kernel.ExtractResult
+		err error
+	)
+
+	switch {
+	case len(debPaths) > 0 || len(rpmPaths) > 0:
+		res, err = kernel.ExtractFromPackages(ctx, kernel.PackageExtractRequest{
+			DebPaths:        debPaths,
+			RPMPaths:        rpmPaths,
+			Arch:            arch,
+			OutBundleDir:    outDir,
+			TempDir:         tempDir,
+			PreferredFormat: spec.DiskFormat(formatStr),
+			VersionOverride: version,
+			VmlinuxPath:     vmlinuxPath,
+			ConfigPath:      configPath,
+		})
+	case fromOCI != "":
+		layout, lerr := oci.OpenLayout(fromOCI)
+		if lerr != nil {
+			return fmt.Errorf("open oci layout: %w", lerr)
+		}
+		img, ierr := layout.ResolveImage(arch)
+		if ierr != nil {
+			return fmt.Errorf("resolve oci image: %w", ierr)
+		}
+		openers := make([]fsstream.LayerOpener, len(img.Layers))
+		for i, ld := range img.Layers {
+			desc := ld
+			openers[i] = func() (io.ReadCloser, error) {
+				return img.OpenLayerTar(desc)
+			}
+		}
+		tree, merr := fsstream.MergeLayers(openers, fsstream.MergeOptions{})
+		if merr != nil {
+			return fmt.Errorf("merge oci layers: %w", merr)
+		}
+		res, err = kernel.ExtractFromTreeWithOptions(ctx, tree, openers, img.Arch, outDir, tempDir, kernel.ExtractOptions{
+			PreferredFormat:      spec.DiskFormat(formatStr),
+			VersionOverride:      version,
+			VmlinuxPath:          vmlinuxPath,
+			ConfigPath:           configPath,
+			IncludeDebugFromTree: includeDebug,
+		})
+	default:
+		res, err = kernel.ImportLocal(ctx, kernel.LocalImportRequest{
+			KernelImagePath: kernelImage,
+			ModulesDir:      modulesDir,
+			ConfigPath:      configPath,
+			VmlinuxPath:     vmlinuxPath,
+			Version:         version,
+			Arch:            arch,
+			OutBundleDir:    outDir,
+			TempDir:         tempDir,
+			PreferredFormat: spec.DiskFormat(formatStr),
+		})
+	}
+	if err != nil {
+		return err
+	}
+
+	debugVmlinux := "none"
+	if res.Meta.Debug != nil && res.Meta.Debug.Vmlinux != "" {
+		debugVmlinux = res.Meta.Debug.Vmlinux
+	}
+	fmt.Printf("kernel_dir=%s version=%s arch=%s modules_format=%s debug_vmlinux=%s meta_sha256=%s\n",
+		res.BundleDir, res.Version, res.Meta.Arch, res.Meta.Artifacts.ModulesFormat, debugVmlinux, res.MetaSHA256)
 	return nil
 }

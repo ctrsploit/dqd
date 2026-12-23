@@ -563,6 +563,241 @@ func copyBlobVerbatim(src, dst string) error {
 	return out.Close()
 }
 
+// PackKernelRequest configures deterministic FROM-scratch OCI Image Layout
+// assembly for a standalone Kernel Bundle directory.
+type PackKernelRequest struct {
+	KernelBundleDir string   // directory containing kernel-meta.json and kernel artifacts
+	OutOCIDir       string   // output OCI Image Layout directory
+	IncludeDebug    bool     // include debug/vmlinux & debug/config in a separate Layer 1
+	DockerLoadRefs  []string // optional RepoTags to emit a Docker-save manifest.json for `docker load`
+}
+
+// PackKernel assembles a deterministic FROM-scratch OCI Image Layout for a
+// standalone Kernel Bundle:
+//
+//   - Layer 0 (kernel-payload): /dqd/kernel/{image,boot-modules,modules.img}
+//     (identical digest between standard and -dbg tags so pulls share Layer 0)
+//   - Optional Layer 1 (kernel-debug, when IncludeDebug is true): /dqd/kernel/debug/{vmlinux,config}
+//   - Top Layer (kernel-meta, < 2KB): /dqd/kernel/kernel-meta.json
+//     (sanitized without debug refs when IncludeDebug is false)
+func PackKernel(req PackKernelRequest) (*PackResult, error) {
+	if req.KernelBundleDir == "" || req.OutOCIDir == "" {
+		return nil, errors.New("kernel-dir and out-oci are required")
+	}
+
+	kMetaPath := filepath.Join(req.KernelBundleDir, "kernel-meta.json")
+	kBytes, err := os.ReadFile(kMetaPath)
+	if err != nil {
+		return nil, fmt.Errorf("read kernel-meta.json: %w", err)
+	}
+	k, err := spec.ParseKernelMeta(kBytes)
+	if err != nil {
+		return nil, err
+	}
+
+	blobDir := filepath.Join(req.OutOCIDir, "blobs", "sha256")
+	if err := os.MkdirAll(blobDir, 0o755); err != nil {
+		return nil, fmt.Errorf("mkdir out blobs dir: %w", err)
+	}
+
+	var (
+		layerDescs []Descriptor
+		diffIDs    []string
+		packedInfo []PackedLayerInfo
+	)
+	addDeterministicLayer := func(role string, files []layerFileSpec) error {
+		desc, diffID, err := writeDeterministicLayer(blobDir, files)
+		if err != nil {
+			return fmt.Errorf("pack %s layer: %w", role, err)
+		}
+		layerDescs = append(layerDescs, desc)
+		diffIDs = append(diffIDs, diffID)
+		packedInfo = append(packedInfo, PackedLayerInfo{
+			Role:      role,
+			Digest:    desc.Digest,
+			DiffID:    diffID,
+			SizeBytes: desc.Size,
+		})
+		return nil
+	}
+
+	// Layer 0: kernel runtime payload (identical between standard and -dbg images).
+	payloadFiles := []layerFileSpec{
+		{
+			ArchivePath: path.Join("dqd/kernel", k.Artifacts.Image),
+			DiskPath:    filepath.Join(req.KernelBundleDir, filepath.FromSlash(k.Artifacts.Image)),
+		},
+	}
+	if k.Artifacts.BootModules != "" {
+		payloadFiles = append(payloadFiles, layerFileSpec{
+			ArchivePath: path.Join("dqd/kernel", k.Artifacts.BootModules),
+			DiskPath:    filepath.Join(req.KernelBundleDir, filepath.FromSlash(k.Artifacts.BootModules)),
+		})
+	}
+	if k.Artifacts.ModulesImg != "" {
+		payloadFiles = append(payloadFiles, layerFileSpec{
+			ArchivePath: path.Join("dqd/kernel", k.Artifacts.ModulesImg),
+			DiskPath:    filepath.Join(req.KernelBundleDir, filepath.FromSlash(k.Artifacts.ModulesImg)),
+		})
+	}
+	if err := addDeterministicLayer("kernel-payload:"+k.Version, payloadFiles); err != nil {
+		return nil, err
+	}
+
+	// Optional Layer 1: debug assets (vmlinux, .config) kept separate from standard pulls.
+	metaCopy := *k
+	if req.IncludeDebug && k.Debug != nil {
+		var dbgFiles []layerFileSpec
+		if k.Debug.Vmlinux != "" {
+			dbgFiles = append(dbgFiles, layerFileSpec{
+				ArchivePath: path.Join("dqd/kernel", k.Debug.Vmlinux),
+				DiskPath:    filepath.Join(req.KernelBundleDir, filepath.FromSlash(k.Debug.Vmlinux)),
+			})
+		}
+		if k.Debug.Config != "" {
+			dbgFiles = append(dbgFiles, layerFileSpec{
+				ArchivePath: path.Join("dqd/kernel", k.Debug.Config),
+				DiskPath:    filepath.Join(req.KernelBundleDir, filepath.FromSlash(k.Debug.Config)),
+			})
+		}
+		if len(dbgFiles) > 0 {
+			if err := addDeterministicLayer("kernel-debug:"+k.Version, dbgFiles); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		metaCopy.Debug = nil
+	}
+
+	// Top tiny layer: kernel-meta.json matching the packaged artifact set.
+	metaBytes, err := spec.MarshalKernelMeta(&metaCopy)
+	if err != nil {
+		return nil, fmt.Errorf("marshal kernel-meta.json: %w", err)
+	}
+	tmpMeta, err := os.CreateTemp(blobDir, ".tmp-kernel-meta-*.json")
+	if err != nil {
+		return nil, err
+	}
+	tmpMetaPath := tmpMeta.Name()
+	defer os.Remove(tmpMetaPath)
+	if _, err := tmpMeta.Write(metaBytes); err != nil {
+		_ = tmpMeta.Close()
+		return nil, err
+	}
+	if err := tmpMeta.Close(); err != nil {
+		return nil, err
+	}
+	if err := addDeterministicLayer("kernel-meta:"+k.Version, []layerFileSpec{
+		{ArchivePath: "dqd/kernel/kernel-meta.json", DiskPath: tmpMetaPath},
+	}); err != nil {
+		return nil, err
+	}
+
+	cfg := fullImageConfig{
+		Created:      "1970-01-01T00:00:00Z",
+		Architecture: string(k.Arch),
+		OS:           "linux",
+		Config: containerRuntimeConf{
+			Cmd: []string{"/dqd-kernel"},
+			Labels: map[string]string{
+				"org.ctrsploit.dqd.artifact":       "kernel-bundle",
+				"org.ctrsploit.dqd.kernel.version": k.Version,
+				"org.ctrsploit.dqd.kernel.arch":    string(k.Arch),
+			},
+		},
+	}
+	cfg.RootFS.Type = "layers"
+	cfg.RootFS.DiffIDs = diffIDs
+
+	cfgBytes, err := json.Marshal(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("marshal kernel oci config: %w", err)
+	}
+	cfgDigest, cfgSize, err := writeJSONBlob(blobDir, cfgBytes)
+	if err != nil {
+		return nil, err
+	}
+
+	mf := Manifest{
+		SchemaVersion: 2,
+		MediaType:     MediaTypeOCIImageManifest,
+		Config: Descriptor{
+			MediaType: MediaTypeOCIImageConfig,
+			Digest:    cfgDigest,
+			Size:      cfgSize,
+		},
+		Layers: layerDescs,
+	}
+	mfBytes, err := json.Marshal(mf)
+	if err != nil {
+		return nil, fmt.Errorf("marshal kernel oci manifest: %w", err)
+	}
+	mfDigest, mfSize, err := writeJSONBlob(blobDir, mfBytes)
+	if err != nil {
+		return nil, err
+	}
+
+	idx := Index{
+		SchemaVersion: 2,
+		MediaType:     MediaTypeOCIImageIndex,
+		Manifests: []Descriptor{
+			{
+				MediaType: MediaTypeOCIImageManifest,
+				Digest:    mfDigest,
+				Size:      mfSize,
+				Platform: &Platform{
+					OS:           "linux",
+					Architecture: string(k.Arch),
+				},
+				Annotations: map[string]string{
+					"org.opencontainers.image.ref.name": "latest",
+				},
+			},
+		},
+	}
+	idxBytes, err := json.MarshalIndent(idx, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(req.OutOCIDir, "index.json"), append(idxBytes, '\n'), 0o644); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(req.OutOCIDir, "oci-layout"), []byte(`{"imageLayoutVersion":"1.0.0"}`+"\n"), 0o644); err != nil {
+		return nil, err
+	}
+
+	if len(req.DockerLoadRefs) > 0 {
+		type dockerManifestEntry struct {
+			Config   string   `json:"Config"`
+			RepoTags []string `json:"RepoTags"`
+			Layers   []string `json:"Layers"`
+		}
+		layerPaths := make([]string, len(layerDescs))
+		for i, ld := range layerDescs {
+			layerPaths[i] = "blobs/sha256/" + strings.TrimPrefix(ld.Digest, "sha256:")
+		}
+		dmBytes, err := json.Marshal([]dockerManifestEntry{{
+			Config:   "blobs/sha256/" + strings.TrimPrefix(cfgDigest, "sha256:"),
+			RepoTags: req.DockerLoadRefs,
+			Layers:   layerPaths,
+		}})
+		if err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(req.OutOCIDir, "manifest.json"), append(dmBytes, '\n'), 0o644); err != nil {
+			return nil, err
+		}
+	}
+
+	return &PackResult{
+		OutOCIDir:      req.OutOCIDir,
+		ManifestDigest: mfDigest,
+		ConfigDigest:   cfgDigest,
+		Arch:           k.Arch,
+		Layers:         packedInfo,
+	}, nil
+}
+
 func isUncompressedTarLayer(mediaType, blobPath string) bool {
 	if mediaType == MediaTypeOCILayerTar || strings.HasSuffix(mediaType, ".tar") {
 		return true

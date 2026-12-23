@@ -194,14 +194,9 @@ func mountKernelModules(cfg *bootConfig, modsDev string, layerMountPoints []stri
 
 	if cfg.mode == spec.StorageModeLayeredOverlay {
 		// Reference raw RO layer mountpoints directly (never /newroot/...) to avoid
-		// nested overlayfs lowerdir restrictions.
-		var lowers []string
-		for i := len(layerMountPoints) - 1; i >= 0; i-- {
-			cand := resolveInsideRoot(layerMountPoints[i], filepath.Join("/lib/modules", kver))
-			if info, err := os.Stat(cand); err == nil && info.IsDir() {
-				lowers = append(lowers, cand)
-			}
-		}
+		// nested overlayfs lowerdir restrictions, checking both /usr/lib/modules and
+		// /lib/modules so merged-usr delta layers without a /lib symlink are found.
+		lowers := collectLayerModuleDirs(layerMountPoints, kver)
 		lowers = append(lowers, "/run/dqd/modules-ro")
 
 		upper := filepath.Join("/run/dqd/rw/modules-upper", kver)
@@ -224,6 +219,28 @@ func mountKernelModules(cfg *bootConfig, modsDev string, layerMountPoints []stri
 		return fmt.Errorf("bind-mount modules-ro -> %s: %w", targetModDir, err)
 	}
 	return nil
+}
+
+// collectLayerModuleDirs scans RO layer mountpoints top-to-bottom for existing
+// /usr/lib/modules/<kver> or /lib/modules/<kver> directories (e.g. third-party
+// out-of-tree .ko modules and kernel build headers), deduplicating paths per layer.
+func collectLayerModuleDirs(layerMountPoints []string, kver string) []string {
+	var lowers []string
+	seen := make(map[string]struct{})
+	for i := len(layerMountPoints) - 1; i >= 0; i-- {
+		mp := layerMountPoints[i]
+		for _, base := range []string{"/usr/lib/modules", "/lib/modules"} {
+			cand := resolveInsideRoot(mp, filepath.Join(base, kver))
+			if _, dup := seen[cand]; dup {
+				continue
+			}
+			if info, err := os.Stat(cand); err == nil && info.IsDir() {
+				seen[cand] = struct{}{}
+				lowers = append(lowers, cand)
+			}
+		}
+	}
+	return lowers
 }
 
 // resolveInsideRoot resolves absPath within rootDir while safely following
