@@ -150,6 +150,10 @@ func ApplyGuestDefaults(tree *Tree, layers []LayerOpener, cfg GuestInjectConfig)
 		if err := injectOpenRCDefaults(tree, console); err != nil {
 			return nil, err
 		}
+	case InitUpstart:
+		if err := injectUpstartDefaults(tree, console); err != nil {
+			return nil, err
+		}
 	}
 
 	return res, nil
@@ -223,6 +227,21 @@ func injectSystemdDefaults(tree *Tree, console string) ([]string, error) {
 	} else if hasNetworkd && !hasAlternativeDNSManager(tree) {
 		if _, hasResolv := tree.Nodes["etc/resolv.conf"]; !hasResolv {
 			warnings = append(warnings, "systemd-networkd enabled without systemd-resolved or non-empty /etc/resolv.conf; guest DNS will not populate automatically (install systemd-resolved or provide a static /etc/resolv.conf)")
+		}
+	}
+
+	// Ensure NetworkManager is enabled if present and systemd-networkd is not used.
+	if !hasNetworkd {
+		for _, nm := range []string{
+			"usr/lib/systemd/system/NetworkManager.service",
+			"lib/systemd/system/NetworkManager.service",
+		} {
+			if _, ok := tree.Nodes[nm]; ok {
+				if err := tree.PutSymlink("/etc/systemd/system/multi-user.target.wants/NetworkManager.service", "/"+nm); err != nil {
+					return nil, err
+				}
+				break
+			}
 		}
 	}
 
@@ -356,5 +375,39 @@ func injectOpenRCDefaults(tree *Tree, console string) error {
 			}
 		}
 	}
+	return nil
+}
+
+// injectUpstartDefaults configures Upstart-based guest rootfses purely from
+// characteristic files (no distro/version hardcoding): restores dpkg-diverted
+// /sbin/initctl.distrib, installs a serial console getty job, configures DHCP
+// on eth0 via /etc/network/interfaces, and removes container sshd disable flags.
+func injectUpstartDefaults(tree *Tree, console string) error {
+	// Container base images divert /sbin/initctl -> /sbin/initctl.distrib and
+	// replace /sbin/initctl with a no-op stub; restore the real binary for VM boot.
+	if _, hasDistrib := tree.Nodes["sbin/initctl.distrib"]; hasDistrib {
+		tree.RestoreFileFrom("/sbin/initctl", "/sbin/initctl.distrib")
+	}
+
+	ttyConf := fmt.Sprintf(
+		"# Managed by dqd-builder v2\n"+
+			"start on stopped rc or RUNLEVEL=[2345]\n"+
+			"stop on runlevel [!2345]\n\n"+
+			"respawn\n"+
+			"exec /sbin/getty -L 115200 %s vt102\n",
+		console,
+	)
+	if err := tree.PutFile(fmt.Sprintf("/etc/init/%s.conf", console), []byte(ttyConf), 0o644); err != nil {
+		return err
+	}
+
+	ifaces := "# Managed by dqd-builder v2\nauto lo\niface lo inet loopback\n\nauto eth0\nallow-hotplug eth0\niface eth0 inet dhcp\n"
+	if err := tree.PutFile("/etc/network/interfaces", []byte(ifaces), 0o644); err != nil {
+		return err
+	}
+
+	// Ensure Upstart ssh job is not suppressed by container masks.
+	tree.StripPath("/etc/ssh/sshd_not_to_be_run")
+	tree.StripPath("/etc/init/ssh.override")
 	return nil
 }

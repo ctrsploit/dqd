@@ -21,7 +21,7 @@ SIZE="${SIZE:-10G}"
 PUSH_RETRIES="${PUSH_RETRIES:-3}"
 PUSH_RETRY_DELAY="${PUSH_RETRY_DELAY:-10}"
 DQD_BUILDER_IMAGE="${DQD_BUILDER_IMAGE:-dqd-builder:local}"
-DQD_V2_RUNTIME_IMAGE="${DQD_V2_RUNTIME_IMAGE:-${REGISTRY}/${NAMESPACE}/dqd:ctr_v2.0.1}"
+DQD_V2_RUNTIME_IMAGE="${DQD_V2_RUNTIME_IMAGE:-${REGISTRY}/${NAMESPACE}/dqd:ctr_v2.0.2}"
 DQD_V2_PLAIN_HTTP="${DQD_V2_PLAIN_HTTP:-}"
 
 read_env_key() {
@@ -155,9 +155,10 @@ cmd_vm() {
     fi
     ctr_ref="${REGISTRY}/${NAMESPACE}/${image}:ctr_${version}"
 
-    local parent_env layer_id fmt data_mounts hostname ssh_pubkey_file kernel_bundle rw_size_mb
+    local parent_env layer_id storage_mode fmt data_mounts hostname ssh_pubkey_file kernel_bundle rw_size_mb
     parent_env="${V2_PARENT_ENV:-$(read_env_key "${ENV_FILE}" V2_PARENT_ENV)}"
     layer_id="${V2_LAYER_ID:-$(read_env_key "${ENV_FILE}" V2_LAYER_ID)}"
+    storage_mode="${V2_STORAGE_MODE:-$(read_env_key "${ENV_FILE}" V2_STORAGE_MODE)}"
     fmt="${V2_FORMAT:-$(read_env_key "${ENV_FILE}" V2_FORMAT)}"
     data_mounts="${V2_DATA_MOUNTS:-$(read_env_key "${ENV_FILE}" V2_DATA_MOUNTS)}"
     hostname="${V2_HOSTNAME:-$(read_env_key "${ENV_FILE}" V2_HOSTNAME)}"
@@ -257,6 +258,9 @@ cmd_vm() {
     fi
 
     build_args+=(--layer-id "${layer_id}")
+    if [[ -n "${storage_mode}" ]]; then
+        build_args+=(--storage-mode "${storage_mode}")
+    fi
     if [[ -n "${fmt}" ]]; then
         build_args+=(--format "${fmt}")
     fi

@@ -27,6 +27,7 @@ type BuildRequest struct {
 	OutDir              string
 	TempDir             string
 	LayerID             string
+	StorageMode         spec.StorageMode // optional override ("layered_overlay" or "single_ext4"; default auto)
 	PreferredFormat     spec.DiskFormat
 	RWDiskSizeMB        int64
 	RWDiskFormat        spec.DiskFormat
@@ -151,6 +152,21 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 		return nil, fmt.Errorf("merge oci layers: %w", err)
 	}
 
+	// Step 0.5: Prepare offline SELinux pre-labeler before kernel module extraction
+	// when /.autorelabel is present on a full rootfs so both /lib/modules/<kver>
+	// (modules.img) and rootfs files receive security.selinux xattrs without
+	// triggering boot-time /.autorelabel full-disk copy-up.
+	var selinuxPre *fsstream.SELinuxPrelabeler
+	if !isIncremental && !req.SkipGuestInject {
+		selinuxPre, err = fsstream.PrepareSELinuxPrelabel(tree, openers)
+		if err != nil {
+			return nil, fmt.Errorf("prepare SELinux pre-labeling: %w", err)
+		}
+		if selinuxPre.Result.Prelabelled {
+			selinuxPre.Apply(tree)
+		}
+	}
+
 	// Step 1: Resolve Kernel Bundle (override > inherit from parent > extract from tree).
 	var (
 		kernelMeta   *spec.KernelMeta
@@ -273,9 +289,32 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 		}
 		guestSpec.Init = injRes.InitPath
 		buildWarnings = append(buildWarnings, injRes.Warnings...)
+		// Re-run SELinux pre-labeler on newly injected static config files
+		// (/etc/fstab, /etc/hostname, /root/.ssh/authorized_keys, systemd units).
+		if selinuxPre != nil && selinuxPre.Result.Prelabelled {
+			selinuxPre.Apply(tree)
+		}
+	}
+
+	// Step 2.5: Resolve storage_mode automatically from kernel-meta.json
+	// capabilities and SELinux pre-labeling status (never hardcoding distros).
+	storageMode := req.StorageMode
+	if storageMode == "" {
+		if hasKernel && (!kernelMeta.Capabilities.FS.OverlayFS || (!kernelMeta.Capabilities.FS.EROFS && !kernelMeta.Capabilities.FS.SquashFS)) {
+			storageMode = spec.StorageModeSingleExt4
+		} else if selinuxPre != nil && selinuxPre.Result.HasAutorelabel && !selinuxPre.Result.Prelabelled {
+			storageMode = spec.StorageModeSingleExt4
+		} else {
+			storageMode = spec.StorageModeLayeredOverlay
+		}
+	}
+	if storageMode == spec.StorageModeSingleExt4 && isIncremental {
+		return nil, errors.New("storage_mode single_ext4 cannot be combined with incremental parent-bundle builds")
 	}
 
 	// Step 3: Resolve runtime data mounts (inherited + auto-detected empty + explicit).
+	// In single_ext4 mode, "/" is already a real writable ext4 filesystem so
+	// empty container runtime directories do not need separate bind-mounts.
 	var dataMounts []spec.DataMount
 	if isIncremental {
 		for _, dm := range parentManifest.DataMounts {
@@ -287,15 +326,54 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 			dataMounts = append(dataMounts, dm)
 		}
 	}
-	if !req.DisableAutoDataMnt && !req.SkipGuestInject {
+	if storageMode != spec.StorageModeSingleExt4 && !req.DisableAutoDataMnt && !req.SkipGuestInject {
 		dataMounts = mergeDataMounts(dataMounts, detectEmptyRuntimeDataMounts(tree))
 	}
 	dataMounts = mergeDataMounts(dataMounts, req.DataMounts)
 
-	// Step 4: Stream merged VFS directly into read-only block image.
+	// Step 4: Stream merged VFS directly into block image.
 	var rootFmt spec.DiskFormat
 	var diskOpts disk.Options
-	if hasKernel {
+	var singleExt4SizeMB int64
+	if storageMode == spec.StorageModeSingleExt4 {
+		switch req.PreferredFormat {
+		case spec.FormatExt4, spec.FormatQCOW2:
+			rootFmt = req.PreferredFormat
+		case "":
+			if disk.HasTool(spec.FormatQCOW2) {
+				rootFmt = spec.FormatQCOW2
+			} else if disk.HasTool(spec.FormatExt4) {
+				rootFmt = spec.FormatExt4
+			} else {
+				return nil, errors.New("single_ext4 requires mke2fs + dqd-tar2ext4 (and optional qemu-img for qcow2)")
+			}
+		default:
+			return nil, fmt.Errorf("storage_mode single_ext4 requires format ext4 or qcow2, got %q", req.PreferredFormat)
+		}
+		fileBytes, nodeCount := tree.EstimateStats()
+		minMB := (fileBytes*14/10)/(1024*1024) + 64
+		if minMB < 64 {
+			minMB = 64
+		}
+		targetMB := req.RWDiskSizeMB
+		if targetMB <= 0 {
+			targetMB = 10240
+		}
+		singleExt4SizeMB = targetMB
+		if minMB > singleExt4SizeMB {
+			singleExt4SizeMB = minMB
+		}
+		inodes := nodeCount*2 + 16384
+		if inodes < 65536 {
+			inodes = 65536
+		}
+		diskOpts.Ext4SizeMB = singleExt4SizeMB
+		diskOpts.Ext4Inodes = inodes
+		diskOpts.Ext4Label = "dqd-root"
+		if hasKernel {
+			diskOpts.Ext4DisableFeatures = kernelMeta.Capabilities.FS.Ext4DisableFeatures
+		}
+	} else if hasKernel {
 		rootFmt, err = kernel.SelectRootfsFormat(kernelMeta.Capabilities.FS, req.PreferredFormat)
 		if err != nil {
 			return nil, fmt.Errorf("select rootfs format: %w", err)
@@ -351,8 +429,11 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 	diskOpts.UUIDSeed = "dqd-rootfs:" + layerID
 
 	tmpLayerPath := filepath.Join(layersDir, fmt.Sprintf(".tmp-layer-%02d.%s", layerIdx, ext))
+	emitRoot := rootFmt != spec.FormatSquashFS
 	diskRes, err := disk.BuildFromTarStream(ctx, rootFmt, diskOpts, tmpLayerPath, func(w io.Writer) error {
-		return tree.WriteTar(openers, tempDir, w)
+		return tree.WriteTarWithOptions(openers, tempDir, fsstream.WriteTarOptions{
+			EmitRootEntry: emitRoot,
+		}, w)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build rootfs layer image: %w", err)
@@ -378,9 +459,13 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 		return out, nil
 	}
 
+	layerSerial := spec.LayerSerial(layerIdx)
+	if storageMode == spec.StorageModeSingleExt4 {
+		layerSerial = ""
+	}
 	allLayers = append(allLayers, spec.RootfsLayer{
 		ID:        layerID,
-		Serial:    spec.LayerSerial(layerIdx),
+		Serial:    layerSerial,
 		Path:      "layers/" + layerFilename,
 		Format:    diskRes.Format,
 		SizeBytes: diskRes.SizeBytes,
@@ -402,14 +487,25 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 	if req.RWDiskSizeMB > 0 {
 		rwDisk.SizeMB = req.RWDiskSizeMB
 	}
+	if storageMode == spec.StorageModeSingleExt4 && singleExt4SizeMB > 0 {
+		rwDisk.SizeMB = singleExt4SizeMB
+	}
 	if req.RWDiskFormat != "" {
 		rwDisk.Format = req.RWDiskFormat
+	}
+
+	if selinuxPre != nil && selinuxPre.Result.Prelabelled && storageMode == spec.StorageModeLayeredOverlay {
+		if rootNode := tree.Nodes[""]; rootNode != nil && rootNode.Xattrs != nil {
+			if rootCtx := strings.TrimRight(rootNode.Xattrs["security.selinux"], "\x00"); rootCtx != "" {
+				kernelRef.CmdlineExtra = append(kernelRef.CmdlineExtra, "dqd.root_selinux="+rootCtx)
+			}
+		}
 	}
 
 	manifest := &spec.VMManifest{
 		SchemaVersion: spec.CurrentSchemaVersion,
 		Arch:          img.Arch,
-		StorageMode:   spec.StorageModeLayeredOverlay,
+		StorageMode:   storageMode,
 		Kernel:        kernelRef,
 		RootfsLayers:  allLayers,
 		RWDisk:        rwDisk,

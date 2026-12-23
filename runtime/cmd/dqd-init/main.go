@@ -32,12 +32,13 @@ type dataMountSpec struct {
 }
 
 type bootConfig struct {
-	mode   spec.StorageMode
-	layers []diskSpec
-	rw     diskSpec
-	mods   *diskSpec
-	data   []dataMountSpec
-	init   string
+	mode        spec.StorageMode
+	layers      []diskSpec
+	rw          diskSpec
+	mods        *diskSpec
+	data        []dataMountSpec
+	init        string
+	rootSELinux string
 }
 
 func main() {
@@ -78,22 +79,20 @@ func run() error {
 		return err
 	}
 
-	// 4. Mount writable disk (dqd-root-rw).
+	// 4 & 5. Mount writable disk (dqd-root-rw) and assemble /newroot.
 	rwDev := devMap[cfg.rw.serial]
-	if err := os.MkdirAll("/run/dqd/rw", 0o755); err != nil {
-		return err
-	}
-	if err := syscall.Mount(rwDev, "/run/dqd/rw", cfg.rw.fstype, 0, ""); err != nil {
-		return fmt.Errorf("mount %s (%s) on /run/dqd/rw: %w", rwDev, cfg.rw.serial, err)
-	}
-
-	// 5. Assemble /newroot.
 	if err := os.MkdirAll("/newroot", 0o755); err != nil {
 		return err
 	}
 	var layerMountPoints []string
 	switch cfg.mode {
 	case spec.StorageModeLayeredOverlay:
+		if err := os.MkdirAll("/run/dqd/rw", 0o755); err != nil {
+			return err
+		}
+		if err := syscall.Mount(rwDev, "/run/dqd/rw", cfg.rw.fstype, 0, ""); err != nil {
+			return fmt.Errorf("mount %s (%s) on /run/dqd/rw: %w", rwDev, cfg.rw.serial, err)
+		}
 		for i, l := range cfg.layers {
 			dev := devMap[l.serial]
 			mp := fmt.Sprintf("/run/dqd/layers/%02d", i)
@@ -116,14 +115,21 @@ func run() error {
 		for i := range layerMountPoints {
 			rev[i] = layerMountPoints[len(layerMountPoints)-1-i]
 		}
+		// Ensure root upperdir carries root's security.selinux before mounting overlay.
+		if !copySELinuxXattr(rev[0], "/run/dqd/rw/upper") && !copySELinuxXattr(layerMountPoints[0], "/run/dqd/rw/upper") && cfg.rootSELinux != "" {
+			setSELinuxXattr("/run/dqd/rw/upper", cfg.rootSELinux)
+		}
+
 		opts := fmt.Sprintf("lowerdir=%s,upperdir=/run/dqd/rw/upper,workdir=/run/dqd/rw/work", strings.Join(rev, ":"))
 		if err := syscall.Mount("overlay", "/newroot", "overlay", 0, opts); err != nil {
 			return fmt.Errorf("mount overlay /newroot (%s): %w", opts, err)
 		}
 
 	case spec.StorageModeSingleExt4:
-		if err := syscall.Mount("/run/dqd/rw", "/newroot", "", syscall.MS_BIND, ""); err != nil {
-			return fmt.Errorf("bind-mount single_ext4 root: %w", err)
+		// Mount writable single_ext4 root directly onto /newroot (never via /run)
+		// so moving /run -> /newroot/run cannot create a mountpoint cycle.
+		if err := syscall.Mount(rwDev, "/newroot", cfg.rw.fstype, 0, ""); err != nil {
+			return fmt.Errorf("mount single_ext4 %s (%s) on /newroot: %w", rwDev, cfg.rw.serial, err)
 		}
 
 	default:
@@ -145,10 +151,16 @@ func run() error {
 		}
 		switch dm.mode {
 		case spec.DataMountEmpty:
+			// In single_ext4 mode, /newroot is already a real writable ext4
+			// filesystem so empty runtime directories need no extra bind-mount.
+			if cfg.mode == spec.StorageModeSingleExt4 {
+				continue
+			}
 			src := filepath.Join("/run/dqd/rw/data", dm.id)
 			if err := os.MkdirAll(src, 0o755); err != nil {
 				return fmt.Errorf("mkdir rw data dir %s: %w", src, err)
 			}
+			copySELinuxXattr(dst, src)
 			if err := syscall.Mount(src, dst, "", syscall.MS_BIND, ""); err != nil {
 				return fmt.Errorf("bind-mount empty data %s -> %s: %w", src, dst, err)
 			}
@@ -169,6 +181,18 @@ func run() error {
 		if err := syscall.Mount(m, target, "", syscall.MS_MOVE, ""); err != nil {
 			return fmt.Errorf("move mount %s -> %s: %w", m, target, err)
 		}
+	}
+
+	// 8.5. Restore security.selinux xattrs onto any overlayfs upperdir directories
+	// copied up by dqd-init before SELinux policy load (Linux ovl_copy_up drops
+	// security.selinux before SELinux initializes, which would leave /usr etc.
+	// as unlabeled_t in Enforcing mode).
+	if cfg.mode == spec.StorageModeLayeredOverlay {
+		movedLayers := make([]string, len(layerMountPoints))
+		for i, mp := range layerMountPoints {
+			movedLayers[i] = filepath.Join("/newroot", mp)
+		}
+		restoreUpperSELinuxXattrs(movedLayers, "/newroot/run/dqd/rw/upper", cfg.rootSELinux)
 	}
 
 	// 9. switch_root into /newroot and exec guest init.
@@ -207,6 +231,7 @@ func mountKernelModules(cfg *bootConfig, modsDev string, layerMountPoints []stri
 		if err := os.MkdirAll(work, 0o755); err != nil {
 			return err
 		}
+		copySELinuxXattr("/run/dqd/modules-ro", upper)
 		opts := fmt.Sprintf("lowerdir=%s,upperdir=%s,workdir=%s", strings.Join(lowers, ":"), upper, work)
 		if err := syscall.Mount("overlay", targetModDir, "overlay", 0, opts); err != nil {
 			return fmt.Errorf("mount overlay %s (%s): %w", targetModDir, opts, err)
@@ -281,12 +306,16 @@ func parseProcCmdline() (*bootConfig, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseCmdline(string(raw))
+}
+
+func parseCmdline(raw string) (*bootConfig, error) {
 	cfg := &bootConfig{
 		mode: spec.StorageModeLayeredOverlay,
 		rw:   diskSpec{serial: spec.RWDiskSerial, fstype: "ext4"},
 		init: "/sbin/init",
 	}
-	for _, tok := range strings.Fields(string(raw)) {
+	for _, tok := range strings.Fields(raw) {
 		k, v, ok := strings.Cut(tok, "=")
 		if !ok {
 			continue
@@ -298,6 +327,8 @@ func parseProcCmdline() (*bootConfig, error) {
 			if v != "" {
 				cfg.init = v
 			}
+		case "dqd.root_selinux":
+			cfg.rootSELinux = v
 		case "dqd.rw":
 			ds, err := parseDiskSpec(v)
 			if err != nil {
@@ -417,10 +448,92 @@ func finitModule(modPath string) error {
 
 	var empty byte
 	_, _, errno := syscall.Syscall(sysFinitModule, f.Fd(), uintptr(unsafe.Pointer(&empty)), 0)
-	if errno != 0 {
-		return errno
+	if errno == 0 {
+		return nil
 	}
-	return nil
+	// Linux < 3.8 (e.g. Ubuntu 12.04 kernel 3.2) lacks finit_module(2); fall
+	// back to classic init_module(2) using the in-memory module image.
+	if errno == syscall.ENOSYS {
+		data, rerr := os.ReadFile(modPath)
+		if rerr != nil {
+			return rerr
+		}
+		if len(data) == 0 {
+			return fmt.Errorf("empty module %s", modPath)
+		}
+		_, _, errno2 := syscall.Syscall(sysInitModule, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)), uintptr(unsafe.Pointer(&empty)))
+		if errno2 != 0 {
+			return errno2
+		}
+		return nil
+	}
+	return errno
+}
+
+// copySELinuxXattr copies security.selinux from srcPath to dstPath if present.
+// Returns true when an xattr was found and copied.
+func copySELinuxXattr(srcPath, dstPath string) bool {
+	var buf [512]byte
+	n, err := syscall.Getxattr(srcPath, "security.selinux", buf[:])
+	if err != nil || n <= 0 {
+		return false
+	}
+	return syscall.Setxattr(dstPath, "security.selinux", buf[:n], 0) == nil
+}
+
+func setSELinuxXattr(dstPath, ctx string) {
+	if ctx == "" {
+		return
+	}
+	val := append([]byte(strings.TrimRight(ctx, "\x00")), 0)
+	_ = syscall.Setxattr(dstPath, "security.selinux", val, 0)
+}
+
+func hasSELinuxXattr(p string) bool {
+	n, err := syscall.Getxattr(p, "security.selinux", nil)
+	return err == nil && n > 0
+}
+
+// restoreUpperSELinuxXattrs walks upperRoot (the handful of directories created
+// or copied up by dqd-init during early boot) and restores security.selinux from
+// the highest matching read-only layer (or rootSELinux fallback for /).
+func restoreUpperSELinuxXattrs(layerMountPoints []string, upperRoot, rootSELinux string) {
+	_ = filepath.Walk(upperRoot, func(p string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil || !info.IsDir() {
+			return nil
+		}
+		if hasSELinuxXattr(p) {
+			return nil
+		}
+		rel, err := filepath.Rel(upperRoot, p)
+		if err != nil {
+			return nil
+		}
+		if rel == "." {
+			for i := len(layerMountPoints) - 1; i >= 0; i-- {
+				if copySELinuxXattr(layerMountPoints[i], p) {
+					return nil
+				}
+			}
+			if rootSELinux != "" {
+				setSELinuxXattr(p, rootSELinux)
+			}
+			return nil
+		}
+		for i := len(layerMountPoints) - 1; i >= 0; i-- {
+			cand := filepath.Join(layerMountPoints[i], rel)
+			if copySELinuxXattr(cand, p) {
+				return nil
+			}
+		}
+		// Fallback for newly created mountpoints (e.g. /usr/lib/modules/<kver>):
+		// inherit security.selinux from parent directory if available.
+		parent := filepath.Dir(p)
+		if parent != p {
+			copySELinuxXattr(parent, p)
+		}
+		return nil
+	})
 }
 
 func waitForDiskSerials(required []string, timeout time.Duration) (map[string]string, error) {

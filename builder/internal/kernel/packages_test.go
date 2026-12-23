@@ -279,3 +279,74 @@ func TestImportLocalMonolithicAndModular(t *testing.T) {
 		t.Fatalf("expected modules.img and boot-modules.cpio.gz, got %+v", modRes.Meta.Artifacts)
 	}
 }
+
+func TestInferCapabilitiesLegacyKernels(t *testing.T) {
+	t.Run("linux_3.2_disables_overlayfs_and_modern_ext4_features", func(t *testing.T) {
+		rel, err := ParseKernelRelease("3.2.0-150-virtual")
+		if err != nil {
+			t.Fatal(err)
+		}
+		caps := inferCapabilities(rel, []byte("CONFIG_EXT4_FS=y\nCONFIG_OVERLAY_FS=m\nCONFIG_SQUASHFS=m\n"), map[string][]string{"overlay": nil, "squashfs": nil}, nil)
+		if caps.FS.OverlayFS {
+			t.Fatalf("expected overlayfs=false on Linux 3.2, got true")
+		}
+		if caps.FS.EROFS {
+			t.Fatalf("expected erofs=false on Linux 3.2, got true")
+		}
+		wantDis := map[string]bool{"metadata_csum": true, "metadata_csum_seed": true, "orphan_file": true, "64bit": true}
+		for _, f := range caps.FS.Ext4DisableFeatures {
+			delete(wantDis, f)
+		}
+		if len(wantDis) != 0 {
+			t.Fatalf("missing expected 3.2 ext4_disable_features %v (got %v)", wantDis, caps.FS.Ext4DisableFeatures)
+		}
+	})
+
+	t.Run("linux_3.13_disables_overlayfs_and_modern_ext4_features", func(t *testing.T) {
+		rel, err := ParseKernelRelease("3.13.0-170-generic")
+		if err != nil {
+			t.Fatal(err)
+		}
+		caps := inferCapabilities(rel, []byte("CONFIG_EXT4_FS=y\nCONFIG_OVERLAYFS_FS=m\n"), map[string][]string{"overlayfs": nil}, nil)
+		if caps.FS.OverlayFS {
+			t.Fatalf("expected overlayfs=false on Linux 3.13, got true")
+		}
+		if len(caps.FS.Ext4DisableFeatures) != 4 {
+			t.Fatalf("3.13 ext4_disable_features = %v, want 4 disabled features", caps.FS.Ext4DisableFeatures)
+		}
+	})
+
+	t.Run("linux_4.15_uses_squashfs_and_disables_orphan_file", func(t *testing.T) {
+		rel, err := ParseKernelRelease("4.15.0-213-generic")
+		if err != nil {
+			t.Fatal(err)
+		}
+		caps := inferCapabilities(rel, []byte("CONFIG_EXT4_FS=y\nCONFIG_OVERLAY_FS=m\nCONFIG_SQUASHFS=y\nCONFIG_SQUASHFS_LZ4=y\n"), map[string][]string{"overlay": nil}, map[string]bool{"squashfs": true, "ext4": true})
+		if !caps.FS.OverlayFS || !caps.FS.SquashFS || caps.FS.EROFS {
+			t.Fatalf("unexpected 4.15 caps: %+v", caps.FS)
+		}
+		if len(caps.FS.Ext4DisableFeatures) != 1 || caps.FS.Ext4DisableFeatures[0] != "orphan_file" {
+			t.Fatalf("4.15 ext4_disable_features = %v, want [orphan_file]", caps.FS.Ext4DisableFeatures)
+		}
+	})
+
+	t.Run("linux_5.14_uncompressed_erofs_prefers_squashfs_when_available", func(t *testing.T) {
+		rel, err := ParseKernelRelease("5.14.0-775.el9.x86_64")
+		if err != nil {
+			t.Fatal(err)
+		}
+		caps := inferCapabilities(rel, []byte("CONFIG_EXT4_FS=y\nCONFIG_OVERLAY_FS=m\nCONFIG_EROFS_FS=m\nCONFIG_SQUASHFS=m\nCONFIG_SQUASHFS_LZ4=y\n"), map[string][]string{"overlay": nil, "erofs": nil, "squashfs": nil}, nil)
+		if !caps.FS.EROFS || caps.FS.EROFSProfile != spec.EROFSProfile54Uncompressed {
+			t.Fatalf("expected 5.4-uncompressed EROFS when CONFIG_EROFS_FS_ZIP is unset, got %+v", caps.FS)
+		}
+		if disk.HasTool(spec.FormatSquashFS) {
+			fmtChosen, err := SelectRootfsFormat(caps.FS, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fmtChosen != spec.FormatSquashFS {
+				t.Fatalf("SelectRootfsFormat = %q, want squashfs when EROFS lacks ZIP", fmtChosen)
+			}
+		}
+	})
+}

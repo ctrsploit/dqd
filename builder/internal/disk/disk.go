@@ -27,9 +27,23 @@ type Options struct {
 	SquashFSComp string
 
 	// UUIDSeed derives a deterministic non-null RFC 4122 filesystem UUID for
-	// reproducible EROFS images while keeping distinct layers uniquely identified
-	// for overlayfs xino.
+	// reproducible EROFS/ext4 images while keeping distinct layers uniquely
+	// identified for overlayfs xino.
 	UUIDSeed string
+
+	// Ext4SizeMB sets the virtual filesystem size (in MiB) for ext4/qcow2 builds.
+	// Defaults to 2048 MiB when <= 0.
+	Ext4SizeMB int64
+
+	// Ext4Inodes sets the explicit inode count for ext4 builds (auto when <= 0).
+	Ext4Inodes int64
+
+	// Ext4DisableFeatures disables ext4 features unsupported by older kernels
+	// (e.g. metadata_csum, metadata_csum_seed, orphan_file, 64bit).
+	Ext4DisableFeatures []string
+
+	// Ext4Label sets the ext4 volume label (defaults to "dqd-root").
+	Ext4Label string
 }
 
 // BuildResult summarizes a generated read-only block image on disk.
@@ -49,6 +63,15 @@ func HasTool(format spec.DiskFormat) bool {
 	case spec.FormatSquashFS:
 		_, err := exec.LookPath("sqfstar")
 		return err == nil
+	case spec.FormatExt4:
+		_, err1 := exec.LookPath("mke2fs")
+		_, err2 := exec.LookPath("dqd-tar2ext4")
+		return err1 == nil && err2 == nil
+	case spec.FormatQCOW2:
+		_, err1 := exec.LookPath("mke2fs")
+		_, err2 := exec.LookPath("dqd-tar2ext4")
+		_, err3 := exec.LookPath("qemu-img")
+		return err1 == nil && err2 == nil && err3 == nil
 	default:
 		return false
 	}
@@ -113,6 +136,8 @@ func BuildFromTarStream(
 			"-no-progress",
 			outPath,
 		)
+	case spec.FormatExt4, spec.FormatQCOW2:
+		return buildExt4FromTarStream(ctx, format, opts, outPath, writeTar)
 	default:
 		return nil, fmt.Errorf("unsupported streaming block format %q", format)
 	}
@@ -136,8 +161,8 @@ func BuildFromTarStream(
 		writeErrCh <- errors.Join(werr, cerr)
 	}()
 
-	waitErr := cmd.Wait()
 	writeErr := <-writeErrCh
+	waitErr := cmd.Wait()
 	if waitErr != nil || writeErr != nil {
 		_ = os.Remove(outPath)
 		return nil, fmt.Errorf("build %s image (%s): %w (stderr: %s)",
@@ -179,4 +204,130 @@ func deterministicUUID(seed string) string {
 	sum[8] = (sum[8] & 0x3f) | 0x80
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
 		sum[0:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])
+}
+
+func buildExt4FromTarStream(
+	ctx context.Context,
+	format spec.DiskFormat,
+	opts Options,
+	outPath string,
+	writeTar func(w io.Writer) error,
+) (*BuildResult, error) {
+	sizeMB := opts.Ext4SizeMB
+	if sizeMB <= 0 {
+		sizeMB = 2048
+	}
+	label := opts.Ext4Label
+	if label == "" {
+		label = "dqd-root"
+	}
+	seed := opts.UUIDSeed
+	if seed == "" {
+		seed = "dqd-ext4:" + filepath.Base(outPath)
+	}
+
+	rawPath := outPath
+	if format == spec.FormatQCOW2 {
+		rawPath = outPath + ".raw"
+	}
+	_ = os.Remove(rawPath)
+	cleanupRaw := true
+	defer func() {
+		if cleanupRaw {
+			_ = os.Remove(rawPath)
+		}
+	}()
+
+	// Create sparse raw file (occupies zero blocks until populated).
+	f, err := os.Create(rawPath)
+	if err != nil {
+		return nil, fmt.Errorf("create sparse ext4 file: %w", err)
+	}
+	if err := f.Truncate(sizeMB * 1024 * 1024); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("truncate ext4 file: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
+
+	fsUUID := deterministicUUID(seed)
+	mkArgs := []string{
+		"-t", "ext4",
+		"-q", "-F",
+		"-I", "256",
+		"-L", label,
+		"-U", fsUUID,
+		"-E", "root_owner=0:0,hash_seed=" + fsUUID,
+	}
+	if opts.Ext4Inodes > 0 {
+		mkArgs = append(mkArgs, "-N", fmt.Sprintf("%d", opts.Ext4Inodes))
+	}
+	if len(opts.Ext4DisableFeatures) > 0 {
+		disabled := make([]string, 0, len(opts.Ext4DisableFeatures))
+		for _, feat := range opts.Ext4DisableFeatures {
+			disabled = append(disabled, "^"+feat)
+		}
+		mkArgs = append(mkArgs, "-O", strings.Join(disabled, ","))
+	}
+	mkArgs = append(mkArgs, rawPath)
+
+	// e2fsprogs treats E2FSPROGS_FAKE_TIME=0 as disabled (falls back to time(NULL)),
+	// so use 1 (1970-01-01T00:00:01Z) for reproducible ext4 superblock timestamps.
+	detEnv := append(os.Environ(), "E2FSPROGS_FAKE_TIME=1")
+	mkCmd := exec.CommandContext(ctx, "mke2fs", mkArgs...)
+	mkCmd.Env = detEnv
+	if out, err := mkCmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("mke2fs %v: %w (%s)", mkArgs, err, strings.TrimSpace(string(out)))
+	}
+
+	// Stream PAX tar directly into ext4 via pure-userspace libext2fs populator.
+	popCmd := exec.CommandContext(ctx, "dqd-tar2ext4", rawPath)
+	popCmd.Env = detEnv
+	stdin, err := popCmd.StdinPipe()
+	if err != nil {
+		return nil, fmt.Errorf("create stdin pipe for dqd-tar2ext4: %w", err)
+	}
+	var stderr bytes.Buffer
+	popCmd.Stderr = &stderr
+	popCmd.Stdout = io.Discard
+	if err := popCmd.Start(); err != nil {
+		return nil, fmt.Errorf("start dqd-tar2ext4: %w", err)
+	}
+
+	writeErrCh := make(chan error, 1)
+	go func() {
+		werr := writeTar(stdin)
+		cerr := stdin.Close()
+		writeErrCh <- errors.Join(werr, cerr)
+	}()
+
+	writeErr := <-writeErrCh
+	waitErr := popCmd.Wait()
+	if waitErr != nil || writeErr != nil {
+		return nil, fmt.Errorf("populate ext4 image (%s): %w (stderr: %s)",
+			rawPath, errors.Join(waitErr, writeErr), strings.TrimSpace(stderr.String()))
+	}
+
+	if format == spec.FormatQCOW2 {
+		qCmd := exec.CommandContext(ctx, "qemu-img", "convert", "-f", "raw", "-O", "qcow2", rawPath, outPath)
+		if out, err := qCmd.CombinedOutput(); err != nil {
+			_ = os.Remove(outPath)
+			return nil, fmt.Errorf("qemu-img convert %s -> %s: %w (%s)", rawPath, outPath, err, strings.TrimSpace(string(out)))
+		}
+	} else {
+		cleanupRaw = false
+	}
+
+	size, digest, err := FileDigest(outPath)
+	if err != nil {
+		_ = os.Remove(outPath)
+		return nil, err
+	}
+	return &BuildResult{
+		Path:      outPath,
+		Format:    format,
+		SizeBytes: size,
+		SHA256:    digest,
+	}, nil
 }
