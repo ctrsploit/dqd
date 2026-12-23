@@ -155,12 +155,14 @@ cmd_vm() {
     fi
     ctr_ref="${REGISTRY}/${NAMESPACE}/${image}:ctr_${version}"
 
-    local parent_env layer_id storage_mode fmt data_mounts hostname ssh_pubkey_file kernel_bundle rw_size_mb
+    local parent_env shared_data_env layer_id storage_mode fmt data_mounts seeded_size_mb hostname ssh_pubkey_file kernel_bundle rw_size_mb
     parent_env="${V2_PARENT_ENV:-$(read_env_key "${ENV_FILE}" V2_PARENT_ENV)}"
+    shared_data_env="${V2_SHARED_DATA_ENV:-$(read_env_key "${ENV_FILE}" V2_SHARED_DATA_ENV)}"
     layer_id="${V2_LAYER_ID:-$(read_env_key "${ENV_FILE}" V2_LAYER_ID)}"
     storage_mode="${V2_STORAGE_MODE:-$(read_env_key "${ENV_FILE}" V2_STORAGE_MODE)}"
     fmt="${V2_FORMAT:-$(read_env_key "${ENV_FILE}" V2_FORMAT)}"
     data_mounts="${V2_DATA_MOUNTS:-$(read_env_key "${ENV_FILE}" V2_DATA_MOUNTS)}"
+    seeded_size_mb="${V2_SEEDED_DATA_SIZE_MB:-$(read_env_key "${ENV_FILE}" V2_SEEDED_DATA_SIZE_MB)}"
     hostname="${V2_HOSTNAME:-$(read_env_key "${ENV_FILE}" V2_HOSTNAME)}"
     ssh_pubkey_file="${V2_SSH_PUBKEY_FILE:-$(read_env_key "${ENV_FILE}" V2_SSH_PUBKEY_FILE)}"
     kernel_bundle="${V2_KERNEL_BUNDLE:-$(read_env_key "${ENV_FILE}" V2_KERNEL_BUNDLE)}"
@@ -257,12 +259,48 @@ cmd_vm() {
         fi
     fi
 
+    if [[ -n "${shared_data_env}" ]]; then
+        local sd_abs sd_bundle_dir
+        sd_abs="$(cd "${shared_data_env}" && pwd)"
+        sd_bundle_dir="${sd_abs}/.v2-bundle"
+        if [[ -f "${sd_bundle_dir}/vm-manifest.json" ]]; then
+            echo "[v2] reusing local shared seeded data bundle ${sd_bundle_dir}"
+        else
+            local sd_image sd_version sd_dqd_ref
+            sd_image="$(read_env_key "${sd_abs}/.env" IMAGE)"
+            sd_version="$(read_env_key "${sd_abs}/.env" VERSION)"
+            if [[ -z "${sd_image}" || -z "${sd_version}" ]]; then
+                echo "v2_build.sh: shared data env ${shared_data_env}/.env missing IMAGE or VERSION" >&2
+                exit 1
+            fi
+            sd_dqd_ref="${REGISTRY}/${NAMESPACE}/${sd_image}:${sd_version}"
+            sd_bundle_dir="${work_dir}/shared-data-bundle"
+            mkdir -p "${sd_bundle_dir}"
+            echo "[v2] extracting shared seeded data bundle from ${sd_dqd_ref}"
+            if ! docker image inspect "${sd_dqd_ref}" >/dev/null 2>&1; then
+                docker pull "${sd_dqd_ref}"
+            fi
+            local sdcid
+            sdcid="$(docker create "${sd_dqd_ref}")"
+            if ! docker cp "${sdcid}:/dqd/." "${sd_bundle_dir}/"; then
+                docker rm -f "${sdcid}" >/dev/null 2>&1 || true
+                exit 1
+            fi
+            docker rm -f "${sdcid}" >/dev/null
+        fi
+        docker_mounts+=(-v "${sd_bundle_dir}:/shared-data-bundle:ro")
+        build_args+=(--shared-data-bundle /shared-data-bundle)
+    fi
+
     build_args+=(--layer-id "${layer_id}")
     if [[ -n "${storage_mode}" ]]; then
         build_args+=(--storage-mode "${storage_mode}")
     fi
     if [[ -n "${fmt}" ]]; then
         build_args+=(--format "${fmt}")
+    fi
+    if [[ -n "${seeded_size_mb}" ]]; then
+        build_args+=(--seeded-data-size-mb "${seeded_size_mb}")
     fi
     if [[ -n "${hostname}" ]]; then
         build_args+=(--hostname "${hostname}")
@@ -375,6 +413,8 @@ cmd_push_dqd() {
     dqd_version="${REGISTRY}/${NAMESPACE}/${image}:${version}"
     dqd_latest="${REGISTRY}/${NAMESPACE}/${image}:latest"
     parent_env="${V2_PARENT_ENV:-$(read_env_key "${ENV_FILE}" V2_PARENT_ENV)}"
+    local shared_data_env
+    shared_data_env="${V2_SHARED_DATA_ENV:-$(read_env_key "${ENV_FILE}" V2_SHARED_DATA_ENV)}"
 
     local out_oci="${ENV_ABS}/.v2-oci"
     if [[ ! -f "${out_oci}/index.json" ]]; then
@@ -393,6 +433,14 @@ cmd_push_dqd() {
         rt_repo="${rt_repo%:*}"
         if [[ -n "${rt_repo}" ]]; then
             mount_flags+=(--mount-from "${rt_repo}")
+        fi
+    fi
+    if [[ -n "${shared_data_env}" ]]; then
+        local sd_abs sd_image
+        sd_abs="$(cd "${shared_data_env}" && pwd)"
+        sd_image="$(read_env_key "${sd_abs}/.env" IMAGE)"
+        if [[ -n "${sd_image}" ]]; then
+            mount_flags=(--mount-from "${NAMESPACE}/${sd_image}" "${mount_flags[@]}")
         fi
     fi
     if [[ -n "${parent_env}" ]]; then

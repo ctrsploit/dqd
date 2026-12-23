@@ -113,7 +113,7 @@ func ApplyGuestDefaults(tree *Tree, layers []LayerOpener, cfg GuestInjectConfig)
 	if err := tree.PutFile("/etc/hostname", []byte(hostname+"\n"), 0o644); err != nil {
 		return nil, err
 	}
-	hosts := fmt.Sprintf("127.0.0.1 localhost %s\n::1 localhost ip6-localhost ip6-loopback\n", hostname)
+	hosts := fmt.Sprintf("127.0.0.1 localhost\n127.0.1.1 %s\n::1 localhost ip6-localhost ip6-loopback\n", hostname)
 	if err := tree.PutFile("/etc/hosts", []byte(hosts), 0o644); err != nil {
 		return nil, err
 	}
@@ -263,12 +263,33 @@ func injectSystemdDefaults(tree *Tree, console string) ([]string, error) {
 			break
 		}
 	}
+
+	// Ensure containerd.service is enabled when installed and not masked (e.g.
+	// images that drop containerd.service under /usr/local/lib/systemd/system
+	// without running systemctl enable).
+	if mask, masked := tree.Nodes["etc/systemd/system/containerd.service"]; !masked || mask.Linkname != "/dev/null" {
+		for _, rel := range []string{
+			"usr/local/lib/systemd/system/containerd.service",
+			"usr/lib/systemd/system/containerd.service",
+			"lib/systemd/system/containerd.service",
+		} {
+			if _, ok := tree.Nodes[rel]; ok {
+				if err := tree.PutSymlink("/etc/systemd/system/multi-user.target.wants/containerd.service", "/"+rel); err != nil {
+					return nil, err
+				}
+				break
+			}
+		}
+	}
 	return warnings, nil
 }
 
 func enableSystemdNetworkd(tree *Tree, unitTarget string) error {
-	const netConf = "[Match]\nName=eth0 en*\n\n[Network]\nDHCP=yes\n"
-	if err := tree.PutFile("/etc/systemd/network/10-dqd-dhcp.network", []byte(netConf), 0o644); err != nil {
+	// Number at 90- so cloud-init/netplan configs (10-netplan-*.network) always win,
+	// and explicitly exclude eth1 (which has altname enp0s3 matching en*) so dual-NIC
+	// cluster interfaces are never hijacked by primary-NIC DHCP.
+	const netConf = "[Match]\nName=eth0 en* !eth1\n\n[Network]\nDHCP=yes\n"
+	if err := tree.PutFile("/etc/systemd/network/90-dqd-dhcp.network", []byte(netConf), 0o644); err != nil {
 		return err
 	}
 	return tree.PutSymlink("/etc/systemd/system/multi-user.target.wants/systemd-networkd.service", unitTarget)

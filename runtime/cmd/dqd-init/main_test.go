@@ -103,4 +103,27 @@ func TestParseCmdlineLegacyAndSELinuxRoot(t *testing.T) {
 	if cfgSELinux.rootSELinux != "system_u:object_r:root_t:s0" {
 		t.Fatalf("rootSELinux = %q, want system_u:object_r:root_t:s0", cfgSELinux.rootSELinux)
 	}
+
+	cfgK8s, err := parseCmdline("dqd.mode=layered_overlay dqd.layers=dqd-layer-00:erofs,dqd-layer-01:erofs dqd.rw=dqd-root-rw:ext4 dqd.mods=dqd-mods:erofs dqd.data=containerd:seeded:dqd-data-00:/var/lib/containerd,containerd-fuse-overlayfs:seeded:dqd-data-01:/var/lib/containerd-fuse-overlayfs")
+	if err != nil {
+		t.Fatalf("parse multi-seeded K8s cmdline: %v", err)
+	}
+	if len(cfgK8s.data) != 2 || cfgK8s.data[0].serial != "dqd-data-00" || cfgK8s.data[1].serial != "dqd-data-01" {
+		t.Fatalf("unexpected seeded data mounts: %+v", cfgK8s.data)
+	}
+	req := requiredSerials(cfgK8s)
+	wantReq := map[string]bool{
+		"dqd-root-rw":  true,
+		"dqd-layer-00": true,
+		"dqd-layer-01": true,
+		"dqd-mods":     true,
+		"dqd-data-00":  true,
+		"dqd-data-01":  true,
+	}
+	for _, s := range req {
+		delete(wantReq, s)
+	}
+	if len(wantReq) != 0 {
+		t.Fatalf("missing required serials %v (got %v)", wantReq, req)
+	}
 }

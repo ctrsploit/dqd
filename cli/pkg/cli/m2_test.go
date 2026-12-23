@@ -142,3 +142,80 @@ func TestIsLocalKernelSpec(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteV2ComposeOverrideMultiNodeAndWipe(t *testing.T) {
+	stateDir := t.TempDir()
+	outPath := filepath.Join(stateDir, "override.yml")
+	err := writeV2ComposeOverride(outPath, v2UpOverrides{
+		Service:   "master",
+		Services:  []string{"master", "worker"},
+		StateDir:  stateDir,
+		KernelDir: "/tmp/kernel-6.8",
+		EnableGDB: true,
+	})
+	if err != nil {
+		t.Fatalf("writeV2ComposeOverride(multi): %v", err)
+	}
+	raw, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(raw)
+	masterDir := filepath.Join(stateDir, "master")
+	workerDir := filepath.Join(stateDir, "worker")
+	for _, want := range []string{
+		masterDir + ":/dqd-state",
+		workerDir + ":/dqd-state",
+		"/tmp/kernel-6.8:/dqd-kernel-override:ro",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("expected %q in multi-node override.yml:\n%s", want, s)
+		}
+	}
+	// GDB port 1234 should only be published on the primary service (avoid port collision).
+	if strings.Count(s, "127.0.0.1::1234") != 1 {
+		t.Fatalf("expected exactly 1 GDB port mapping across multi-node override:\n%s", s)
+	}
+
+	// Verify multi-service saveDiskSnapshot / restoreDiskSnapshot and wipeStateDisks.
+	_ = os.WriteFile(filepath.Join(masterDir, "dqd-root-rw.qcow2"), []byte("M-RW"), 0o644)
+	_ = os.WriteFile(filepath.Join(masterDir, "dqd-data-00.qcow2"), []byte("M-D0"), 0o644)
+	_ = os.WriteFile(filepath.Join(workerDir, "dqd-root-rw.qcow2"), []byte("W-RW"), 0o644)
+	_ = os.WriteFile(filepath.Join(workerDir, "dqd-data-00.qcow2"), []byte("W-D0"), 0o644)
+
+	saved, err := saveDiskSnapshot(stateDir, "cluster-clean")
+	if err != nil {
+		t.Fatalf("saveDiskSnapshot(multi): %v", err)
+	}
+	if saved != 4 {
+		t.Fatalf("saved %d disks, want 4", saved)
+	}
+
+	// Mutate both nodes, then restore snapshot and verify exact per-service restoration.
+	_ = os.WriteFile(filepath.Join(masterDir, "dqd-root-rw.qcow2"), []byte("M-DIRTY"), 0o644)
+	_ = os.WriteFile(filepath.Join(workerDir, "dqd-data-00.qcow2"), []byte("W-DIRTY"), 0o644)
+	restored, err := restoreDiskSnapshot(stateDir, "cluster-clean")
+	if err != nil {
+		t.Fatalf("restoreDiskSnapshot(multi): %v", err)
+	}
+	if restored != 4 {
+		t.Fatalf("restored %d disks, want 4", restored)
+	}
+	if b, _ := os.ReadFile(filepath.Join(masterDir, "dqd-root-rw.qcow2")); string(b) != "M-RW" {
+		t.Fatalf("master rw after restore = %q, want M-RW", string(b))
+	}
+	if b, _ := os.ReadFile(filepath.Join(workerDir, "dqd-data-00.qcow2")); string(b) != "W-D0" {
+		t.Fatalf("worker data0 after restore = %q, want W-D0", string(b))
+	}
+
+	removed, err := wipeStateDisks(stateDir)
+	if err != nil {
+		t.Fatalf("wipeStateDisks(multi): %v", err)
+	}
+	if removed != 4 {
+		t.Fatalf("removed %d files, want 4", removed)
+	}
+	if _, err := os.Stat(filepath.Join(stateDir, "snapshots", "cluster-clean", "master", "dqd-root-rw.qcow2")); err != nil {
+		t.Fatalf("snapshots/ must not be wiped: %v", err)
+	}
+}

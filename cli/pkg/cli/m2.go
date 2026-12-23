@@ -26,6 +26,7 @@ import (
 
 type v2UpOverrides struct {
 	Service   string
+	Services  []string // when len > 1, each service gets an isolated <StateDir>/<service> volume
 	StateDir  string
 	KernelDir string
 	Cmdline   string
@@ -191,44 +192,59 @@ func primaryServiceName(services []string) string {
 }
 
 func writeV2ComposeOverride(outPath string, opts v2UpOverrides) error {
-	svcName := opts.Service
-	if svcName == "" {
-		svcName = "vm"
+	primary := opts.Service
+	if primary == "" {
+		primary = primaryServiceName(opts.Services)
 	}
-	env := []string{
-		"DQD_WORKDIR=/dqd-state",
+	svcs := opts.Services
+	if len(svcs) == 0 {
+		svcs = []string{primary}
 	}
-	vols := []string{
-		opts.StateDir + ":/dqd-state",
-	}
-	if opts.KernelDir != "" {
-		vols = append(vols, opts.KernelDir+":/dqd-kernel-override:ro")
-		env = append(env, "DQD_KERNEL_DIR=/dqd-kernel-override")
-	}
-	if opts.Cmdline != "" {
-		env = append(env, "DQD_APPEND_CMDLINE="+opts.Cmdline)
-	}
-	if opts.ResetRW {
-		env = append(env, "DQD_RESET=1")
-	}
+	multiSvc := len(svcs) > 1
 
-	svcMap := map[string]any{
-		"volumes":     vols,
-		"environment": env,
-	}
-	if opts.EnableGDB || opts.GDBWait {
-		env = append(env, "DQD_GDB=1")
-		if opts.GDBWait {
-			env = append(env, "DQD_GDB_WAIT=1")
+	servicesMap := make(map[string]any, len(svcs))
+	for _, svcName := range svcs {
+		svcStateDir := opts.StateDir
+		if multiSvc {
+			svcStateDir = filepath.Join(opts.StateDir, svcName)
+			if err := os.MkdirAll(svcStateDir, 0o755); err != nil {
+				return fmt.Errorf("mkdir service state dir %s: %w", svcStateDir, err)
+			}
 		}
-		svcMap["environment"] = env
-		svcMap["ports"] = []string{"127.0.0.1::1234"}
+		env := []string{
+			"DQD_WORKDIR=/dqd-state",
+		}
+		vols := []string{
+			svcStateDir + ":/dqd-state",
+		}
+		if opts.KernelDir != "" {
+			vols = append(vols, opts.KernelDir+":/dqd-kernel-override:ro")
+			env = append(env, "DQD_KERNEL_DIR=/dqd-kernel-override")
+		}
+		if opts.Cmdline != "" {
+			env = append(env, "DQD_APPEND_CMDLINE="+opts.Cmdline)
+		}
+		if opts.ResetRW {
+			env = append(env, "DQD_RESET=1")
+		}
+
+		svcMap := map[string]any{
+			"volumes":     vols,
+			"environment": env,
+		}
+		if (opts.EnableGDB || opts.GDBWait) && (!multiSvc || svcName == primary) {
+			env = append(env, "DQD_GDB=1")
+			if opts.GDBWait {
+				env = append(env, "DQD_GDB_WAIT=1")
+			}
+			svcMap["environment"] = env
+			svcMap["ports"] = []string{"127.0.0.1::1234"}
+		}
+		servicesMap[svcName] = svcMap
 	}
 
 	doc := map[string]any{
-		"services": map[string]any{
-			svcName: svcMap,
-		},
+		"services": servicesMap,
 	}
 	data, err := yaml.Marshal(doc)
 	if err != nil {
@@ -267,8 +283,30 @@ func isStateDiskFile(name string) bool {
 	return false
 }
 
-// wipeStateDisks deletes writable root and seeded data overlay disks in stateDir.
+// wipeStateDisks deletes writable root and seeded data overlay disks in stateDir
+// (and in per-service subdirectories for multi-node clusters, skipping snapshots/).
 func wipeStateDisks(stateDir string) (int, error) {
+	wipeDir := func(dir string) (int, error) {
+		entries, err := os.ReadDir(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		removed := 0
+		for _, e := range entries {
+			if e.IsDir() || !isStateDiskFile(e.Name()) {
+				continue
+			}
+			if err := os.Remove(filepath.Join(dir, e.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return removed, err
+			}
+			removed++
+		}
+		return removed, nil
+	}
+
 	entries, err := os.ReadDir(stateDir)
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
@@ -276,17 +314,21 @@ func wipeStateDisks(stateDir string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	removed := 0
+	total, err := wipeDir(stateDir)
+	if err != nil {
+		return total, err
+	}
 	for _, e := range entries {
-		if e.IsDir() || !isStateDiskFile(e.Name()) {
+		if !e.IsDir() || e.Name() == "snapshots" {
 			continue
 		}
-		if err := os.Remove(filepath.Join(stateDir, e.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return removed, err
+		n, err := wipeDir(filepath.Join(stateDir, e.Name()))
+		total += n
+		if err != nil {
+			return total, err
 		}
-		removed++
 	}
-	return removed, nil
+	return total, nil
 }
 
 func listStateDiskFiles(dir string) ([]string, error) {
@@ -296,8 +338,23 @@ func listStateDiskFiles(dir string) ([]string, error) {
 	}
 	var out []string
 	for _, e := range entries {
-		if !e.IsDir() && isStateDiskFile(e.Name()) {
-			out = append(out, e.Name())
+		if !e.IsDir() {
+			if isStateDiskFile(e.Name()) {
+				out = append(out, e.Name())
+			}
+			continue
+		}
+		if e.Name() == "snapshots" {
+			continue
+		}
+		subEntries, serr := os.ReadDir(filepath.Join(dir, e.Name()))
+		if serr != nil {
+			continue
+		}
+		for _, se := range subEntries {
+			if !se.IsDir() && isStateDiskFile(se.Name()) {
+				out = append(out, filepath.Join(e.Name(), se.Name()))
+			}
 		}
 	}
 	sort.Strings(out)
@@ -370,7 +427,7 @@ func isAllZero(b []byte) bool {
 	return true
 }
 
-func findProjectContainer(c context.Context, project string, all bool) (*docker.Container, error) {
+func findProjectContainers(c context.Context, project string, all bool) ([]docker.Container, error) {
 	ctrs, err := docker.PS(c, all)
 	if err != nil {
 		return nil, err
@@ -381,8 +438,13 @@ func findProjectContainer(c context.Context, project string, all bool) (*docker.
 			matches = append(matches, ctr)
 		}
 	}
-	if len(matches) == 0 {
-		return nil, nil
+	return matches, nil
+}
+
+func findProjectContainer(c context.Context, project string, all bool) (*docker.Container, error) {
+	matches, err := findProjectContainers(c, project, all)
+	if err != nil || len(matches) == 0 {
+		return nil, err
 	}
 	return docker.PickServiceContainer(matches), nil
 }
@@ -406,13 +468,15 @@ func (a *App) resetCmd() *cobra.Command {
 				return err
 			}
 			c := ctx()
-			ctr, err := findProjectContainer(c, res.Env.Project, true)
+			ctrs, err := findProjectContainers(c, res.Env.Project, true)
 			if err != nil {
 				return err
 			}
-			if ctr != nil && ctr.State == "running" {
-				if err := docker.StopContainer(c, ctr.Name); err != nil {
-					return err
+			for _, ctr := range ctrs {
+				if ctr.State == "running" {
+					if err := docker.StopContainer(c, ctr.Name); err != nil {
+						return err
+					}
 				}
 			}
 
@@ -424,11 +488,13 @@ func (a *App) resetCmd() *cobra.Command {
 			dur := time.Since(t0)
 			a.printf("reset %s writable disk in %s (removed %d file(s))\n", args[0], dur.Round(time.Millisecond), removed)
 
-			if ctr != nil && !noStart {
-				if err := docker.StartContainer(c, ctr.Name); err != nil {
-					return err
+			if len(ctrs) > 0 && !noStart {
+				for _, ctr := range ctrs {
+					if err := docker.StartContainer(c, ctr.Name); err != nil {
+						return err
+					}
+					a.printf("restarted %s (%s)\n", args[0], ctr.Name)
 				}
-				a.printf("restarted %s (%s)\n", args[0], ctr.Name)
 			}
 			return nil
 		},
@@ -464,14 +530,17 @@ func (a *App) snapshotCmd() *cobra.Command {
 				return err
 			}
 			c := ctx()
-			ctr, err := findProjectContainer(c, res.Env.Project, true)
+			ctrs, err := findProjectContainers(c, res.Env.Project, true)
 			if err != nil {
 				return err
 			}
-			wasRunning := ctr != nil && ctr.State == "running"
-			if wasRunning {
-				if err := docker.StopContainer(c, ctr.Name); err != nil {
-					return err
+			var stopped []docker.Container
+			for _, ctr := range ctrs {
+				if ctr.State == "running" {
+					if err := docker.StopContainer(c, ctr.Name); err != nil {
+						return err
+					}
+					stopped = append(stopped, ctr)
 				}
 			}
 
@@ -482,9 +551,11 @@ func (a *App) snapshotCmd() *cobra.Command {
 			}
 			a.printf("saved snapshot %q for %s in %s (%d disk(s))\n", snapName, envName, time.Since(t0).Round(time.Millisecond), count)
 
-			if wasRunning && !noRestart {
-				if err := docker.StartContainer(c, ctr.Name); err != nil {
-					return err
+			if !noRestart {
+				for _, ctr := range stopped {
+					if err := docker.StartContainer(c, ctr.Name); err != nil {
+						return err
+					}
 				}
 			}
 			return nil
@@ -512,13 +583,15 @@ func (a *App) snapshotCmd() *cobra.Command {
 				return err
 			}
 			c := ctx()
-			ctr, err := findProjectContainer(c, res.Env.Project, true)
+			ctrs, err := findProjectContainers(c, res.Env.Project, true)
 			if err != nil {
 				return err
 			}
-			if ctr != nil && ctr.State == "running" {
-				if err := docker.StopContainer(c, ctr.Name); err != nil {
-					return err
+			for _, ctr := range ctrs {
+				if ctr.State == "running" {
+					if err := docker.StopContainer(c, ctr.Name); err != nil {
+						return err
+					}
 				}
 			}
 
@@ -529,11 +602,13 @@ func (a *App) snapshotCmd() *cobra.Command {
 			}
 			a.printf("restored snapshot %q for %s in %s (%d disk(s))\n", snapName, envName, time.Since(t0).Round(time.Millisecond), count)
 
-			if ctr != nil && !noStart {
-				if err := docker.StartContainer(c, ctr.Name); err != nil {
-					return err
+			if !noStart {
+				for _, ctr := range ctrs {
+					if err := docker.StartContainer(c, ctr.Name); err != nil {
+						return err
+					}
+					a.printf("restarted %s (%s)\n", envName, ctr.Name)
 				}
-				a.printf("restarted %s (%s)\n", envName, ctr.Name)
 			}
 			return nil
 		},
@@ -615,7 +690,11 @@ func saveDiskSnapshot(stateDir, snapName string) (int, error) {
 		return 0, err
 	}
 	for _, name := range disks {
-		if err := copyFileAtomic(filepath.Join(stateDir, name), filepath.Join(snapDir, name)); err != nil {
+		dst := filepath.Join(snapDir, name)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return 0, fmt.Errorf("mkdir snapshot dir for %s: %w", name, err)
+		}
+		if err := copyFileAtomic(filepath.Join(stateDir, name), dst); err != nil {
 			return 0, fmt.Errorf("copy %s: %w", name, err)
 		}
 	}
@@ -635,7 +714,11 @@ func restoreDiskSnapshot(stateDir, snapName string) (int, error) {
 		return 0, err
 	}
 	for _, name := range disks {
-		if err := copyFileAtomic(filepath.Join(snapDir, name), filepath.Join(stateDir, name)); err != nil {
+		dst := filepath.Join(stateDir, name)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return 0, fmt.Errorf("mkdir restore dir for %s: %w", name, err)
+		}
+		if err := copyFileAtomic(filepath.Join(snapDir, name), dst); err != nil {
 			return 0, fmt.Errorf("restore %s: %w", name, err)
 		}
 	}

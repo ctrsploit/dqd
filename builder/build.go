@@ -22,6 +22,7 @@ type BuildRequest struct {
 	OCILayoutDir        string
 	ParentOCILayoutDir  string
 	ParentBundleDir     string // parent v2 bundle dir (vm-manifest.json + layers + kernel) for logical layering
+	SharedDataBundleDir string // optional v2 bundle dir whose seeded DataMounts are reused verbatim
 	KernelBundleDir     string // optional standalone Kernel Bundle override (decouples OS Base from Kernel)
 	Arch                spec.Arch
 	OutDir              string
@@ -31,9 +32,11 @@ type BuildRequest struct {
 	PreferredFormat     spec.DiskFormat
 	RWDiskSizeMB        int64
 	RWDiskFormat        spec.DiskFormat
+	SeededDataSizeMB    int64             // optional minimum virtual size (MiB) for newly built seeded ext4 disks
 	Hostname            string
 	SSHAuthorizedKey    string
 	DataMounts          []spec.DataMount
+	SeededDataSources   map[string]string // optional mountpoint -> host base image path for explicit shared seeded mounts
 	DisableAutoDataMnt  bool
 	SkipGuestInject     bool
 	SkipKernelExtract   bool
@@ -261,7 +264,7 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 				if err := tree.PutFile("/etc/hostname", []byte(req.Hostname+"\n"), 0o644); err != nil {
 					return nil, err
 				}
-				hosts := fmt.Sprintf("127.0.0.1 localhost %s\n::1 localhost ip6-localhost ip6-loopback\n", req.Hostname)
+				hosts := fmt.Sprintf("127.0.0.1 localhost\n127.0.1.1 %s\n::1 localhost ip6-localhost ip6-loopback\n", req.Hostname)
 				if err := tree.PutFile("/etc/hosts", []byte(hosts), 0o644); err != nil {
 					return nil, err
 				}
@@ -312,24 +315,114 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 		return nil, errors.New("storage_mode single_ext4 cannot be combined with incremental parent-bundle builds")
 	}
 
-	// Step 3: Resolve runtime data mounts (inherited + auto-detected empty + explicit).
-	// In single_ext4 mode, "/" is already a real writable ext4 filesystem so
-	// empty container runtime directories do not need separate bind-mounts.
+	// Step 3: Resolve and materialize runtime data mounts (inherited + shared +
+	// auto-detected empty/seeded + explicit). Seeded directories are streamed into
+	// independent read-only ext4/qcow2 base disks and stripped from the rootfs VFS
+	// before Step 4 builds the rootfs block image.
 	var dataMounts []spec.DataMount
+	parentSeededByMP := make(map[string]spec.DataMount)
 	if isIncremental {
 		for _, dm := range parentManifest.DataMounts {
-			if dm.Mode == spec.DataMountEmpty && subtreeHasFiles(tree, strings.TrimPrefix(dm.Mountpoint, "/")) {
+			relMP := strings.TrimPrefix(dm.Mountpoint, "/")
+			if dm.Mode == spec.DataMountSeeded {
+				parentSeededByMP[dm.Mountpoint] = dm
+				dataMounts = append(dataMounts, dm)
+				continue
+			}
+			if dm.Mode == spec.DataMountEmpty && subtreeHasFiles(tree, relMP) {
 				// Child delta populated files inside a directory that was empty in
-				// parent (e.g. K8s seeded /var/lib/containerd); do not shadow them.
+				// parent (e.g. K8s pre-pulled containerd images); drop empty mount
+				// so it can be materialized as a seeded data disk below.
 				continue
 			}
 			dataMounts = append(dataMounts, dm)
 		}
 	}
+
+	// Track verbatim external base image sources (from --shared-data-bundle or
+	// explicit --data-mount id:mp:seeded=<path>) keyed by mountpoint.
+	seededSrcByMP := make(map[string]seededSourceSpec)
+	if req.SharedDataBundleDir != "" {
+		absOut, err := filepath.Abs(req.OutDir)
+		if err != nil {
+			return nil, fmt.Errorf("resolve out dir: %w", err)
+		}
+		absShared, err := filepath.Abs(req.SharedDataBundleDir)
+		if err != nil {
+			return nil, fmt.Errorf("resolve shared-data-bundle dir: %w", err)
+		}
+		if absOut == absShared {
+			return nil, errors.New("out dir must not equal shared-data-bundle dir")
+		}
+		sharedManifest, _, err := loadBundle(req.SharedDataBundleDir)
+		if err != nil {
+			return nil, fmt.Errorf("load shared-data-bundle: %w", err)
+		}
+		var sharedMounts []spec.DataMount
+		for _, dm := range sharedManifest.DataMounts {
+			if dm.Mode != spec.DataMountSeeded {
+				continue
+			}
+			sharedMounts = append(sharedMounts, dm)
+			seededSrcByMP[dm.Mountpoint] = seededSourceSpec{
+				hostPath:   filepath.Join(req.SharedDataBundleDir, filepath.FromSlash(dm.BaseImage)),
+				format:     dm.BaseFormat,
+				wantSHA256: dm.BaseSHA256,
+			}
+		}
+		dataMounts = mergeDataMounts(dataMounts, sharedMounts)
+	}
+
 	if storageMode != spec.StorageModeSingleExt4 && !req.DisableAutoDataMnt && !req.SkipGuestInject {
-		dataMounts = mergeDataMounts(dataMounts, detectEmptyRuntimeDataMounts(tree))
+		// Auto-detect empty and non-empty (seeded) container runtime directories,
+		// skipping any mountpoint already declared by inherited seeded parent mounts,
+		// shared-data-bundle, or explicit flags (never downgrade seeded -> empty).
+		explicitMPs := make(map[string]bool)
+		for mp := range parentSeededByMP {
+			explicitMPs[mp] = true
+		}
+		for mp := range seededSrcByMP {
+			explicitMPs[mp] = true
+		}
+		for _, dm := range req.DataMounts {
+			explicitMPs[dm.Mountpoint] = true
+		}
+		detected := detectRuntimeDataMounts(tree, explicitMPs)
+		dataMounts = mergeDataMounts(dataMounts, detected)
 	}
 	dataMounts = mergeDataMounts(dataMounts, req.DataMounts)
+	for mp, hostPath := range req.SeededDataSources {
+		fmtHint := spec.FormatExt4
+		if strings.HasSuffix(strings.ToLower(hostPath), ".qcow2") {
+			fmtHint = spec.FormatQCOW2
+		}
+		seededSrcByMP[mp] = seededSourceSpec{
+			hostPath: hostPath,
+			format:   fmtHint,
+		}
+	}
+
+	var ext4DisableForData []string
+	if hasKernel {
+		ext4DisableForData = kernelMeta.Capabilities.FS.Ext4DisableFeatures
+	}
+	dataMounts, err = materializeSeededDataMounts(ctx, seededMaterializeArgs{
+		img:              img,
+		tree:             tree,
+		openers:          openers,
+		isIncremental:    isIncremental,
+		parentBundleDir:  req.ParentBundleDir,
+		parentSeededByMP: parentSeededByMP,
+		seededSrcByMP:    seededSrcByMP,
+		outDir:           req.OutDir,
+		tempDir:          tempDir,
+		seededSizeMB:     req.SeededDataSizeMB,
+		ext4DisableFeats: ext4DisableForData,
+		dataMounts:       dataMounts,
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	// Step 4: Stream merged VFS directly into block image.
 	var rootFmt spec.DiskFormat
@@ -538,14 +631,17 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 	return out, nil
 }
 
-// detectEmptyRuntimeDataMounts detects container runtime directories that need
-// non-overlay real ext4 mountpoints when they are empty (never shadowing
-// pre-populated seeded directories such as K8s pre-pulled containerd images).
-func detectEmptyRuntimeDataMounts(tree *fsstream.Tree) []spec.DataMount {
+// detectRuntimeDataMounts detects container runtime directories that need
+// non-overlay real ext4 mountpoints. Empty directories become empty mounts;
+// pre-populated directories (e.g. K8s /var/lib/containerd and
+// /var/lib/containerd-fuse-overlayfs) become seeded mounts when userspace ext4
+// tooling is available (and are never shadowed by an empty mount otherwise).
+func detectRuntimeDataMounts(tree *fsstream.Tree, skipMPs map[string]bool) []spec.DataMount {
 	candidates := []struct {
 		id         string
 		mountpoint string
 		markers    []string
+		seededOnly bool
 	}{
 		{
 			id:         "docker",
@@ -558,14 +654,24 @@ func detectEmptyRuntimeDataMounts(tree *fsstream.Tree) []spec.DataMount {
 			markers:    []string{"usr/bin/containerd", "usr/local/bin/containerd", "var/lib/containerd"},
 		},
 		{
+			id:         "containerd-fuse-overlayfs",
+			mountpoint: "/var/lib/containerd-fuse-overlayfs",
+			markers:    []string{"var/lib/containerd-fuse-overlayfs"},
+			seededOnly: true,
+		},
+		{
 			id:         "containers",
 			mountpoint: "/var/lib/containers",
 			markers:    []string{"usr/bin/podman", "usr/local/bin/podman", "var/lib/containers"},
 		},
 	}
 
+	canBuildSeeded := disk.HasTool(spec.FormatQCOW2) || disk.HasTool(spec.FormatExt4)
 	var out []spec.DataMount
 	for _, c := range candidates {
+		if skipMPs[c.mountpoint] {
+			continue
+		}
 		present := false
 		for _, m := range c.markers {
 			if _, ok := tree.Nodes[m]; ok {
@@ -578,7 +684,16 @@ func detectEmptyRuntimeDataMounts(tree *fsstream.Tree) []spec.DataMount {
 		}
 		relMP := strings.TrimPrefix(c.mountpoint, "/")
 		if subtreeHasFiles(tree, relMP) {
-			// Non-empty data directory (e.g. seeded K8s containerd) must NOT be shadowed by an empty mount.
+			if canBuildSeeded {
+				out = append(out, spec.DataMount{
+					ID:         c.id,
+					Mountpoint: c.mountpoint,
+					Mode:       spec.DataMountSeeded,
+				})
+			}
+			continue
+		}
+		if c.seededOnly {
 			continue
 		}
 		out = append(out, spec.DataMount{
@@ -588,6 +703,239 @@ func detectEmptyRuntimeDataMounts(tree *fsstream.Tree) []spec.DataMount {
 		})
 	}
 	return out
+}
+
+type seededSourceSpec struct {
+	hostPath   string
+	format     spec.DiskFormat
+	wantSHA256 string
+}
+
+type seededMaterializeArgs struct {
+	img              *oci.Image
+	tree             *fsstream.Tree
+	openers          []fsstream.LayerOpener
+	isIncremental    bool
+	parentBundleDir  string
+	parentSeededByMP map[string]spec.DataMount
+	seededSrcByMP    map[string]seededSourceSpec
+	outDir           string
+	tempDir          string
+	seededSizeMB     int64
+	ext4DisableFeats []string
+	dataMounts       []spec.DataMount
+}
+
+func materializeSeededDataMounts(ctx context.Context, args seededMaterializeArgs) ([]spec.DataMount, error) {
+	hasSeeded := false
+	for _, dm := range args.dataMounts {
+		if dm.Mode == spec.DataMountSeeded {
+			hasSeeded = true
+			break
+		}
+	}
+	if !hasSeeded {
+		return args.dataMounts, nil
+	}
+
+	dataDir := filepath.Join(args.outDir, "data")
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		return nil, fmt.Errorf("mkdir data dir: %w", err)
+	}
+
+	// Lazily merged full image tree only needed if an incremental child updates
+	// a directory that was already seeded in its parent.
+	var (
+		fullTree    *fsstream.Tree
+		fullOpeners []fsstream.LayerOpener
+	)
+	getFullTree := func() (*fsstream.Tree, []fsstream.LayerOpener, error) {
+		if fullTree != nil {
+			return fullTree, fullOpeners, nil
+		}
+		fullOpeners = make([]fsstream.LayerOpener, len(args.img.Layers))
+		for i, ld := range args.img.Layers {
+			desc := ld
+			fullOpeners[i] = func() (io.ReadCloser, error) {
+				return args.img.OpenLayerTar(desc)
+			}
+		}
+		ft, err := fsstream.MergeLayers(fullOpeners, fsstream.MergeOptions{})
+		if err != nil {
+			return nil, nil, fmt.Errorf("merge full layers for seeded data update: %w", err)
+		}
+		fullTree = ft
+		return fullTree, fullOpeners, nil
+	}
+
+	out := make([]spec.DataMount, len(args.dataMounts))
+	copy(out, args.dataMounts)
+
+	seededIdx := 0
+	for i := range out {
+		if out[i].Mode != spec.DataMountSeeded {
+			continue
+		}
+		dm := &out[i]
+		relMP := strings.TrimPrefix(dm.Mountpoint, "/")
+		serial := spec.DataSerial(seededIdx)
+		seededIdx++
+
+		// Case 1: Explicit external or --shared-data-bundle base image reused verbatim.
+		if src, ok := args.seededSrcByMP[dm.Mountpoint]; ok {
+			_, sha, err := disk.FileDigest(src.hostPath)
+			if err != nil {
+				return nil, fmt.Errorf("hash shared seeded data %s (%s): %w", dm.ID, src.hostPath, err)
+			}
+			if src.wantSHA256 != "" && sha != src.wantSHA256 {
+				return nil, fmt.Errorf("shared seeded data %s sha256 mismatch: got %s want %s", dm.ID, sha, src.wantSHA256)
+			}
+			ext := string(src.format)
+			if ext == "" {
+				ext = string(spec.FormatQCOW2)
+				src.format = spec.FormatQCOW2
+			}
+			shaHex := strings.TrimPrefix(sha, "sha256:")
+			filename := fmt.Sprintf("data-%s-%s.base.%s", dm.ID, shaHex[:12], ext)
+			dstPath := filepath.Join(dataDir, filename)
+			if err := copyFileVerbatim(src.hostPath, dstPath); err != nil {
+				return nil, fmt.Errorf("copy shared seeded data %s: %w", dm.ID, err)
+			}
+			stripSeededSubtreeKeepMountpoint(args.tree, dm.Mountpoint)
+			dm.Serial = serial
+			dm.BaseImage = "data/" + filename
+			dm.BaseFormat = src.format
+			dm.BaseSHA256 = sha
+			continue
+		}
+
+		// Case 2: Inherited verbatim from parent bundle when child delta didn't touch mountpoint.
+		parentDM, inheritedFromParent := args.parentSeededByMP[dm.Mountpoint]
+		if args.isIncremental && inheritedFromParent && !subtreeHasFiles(args.tree, relMP) {
+			srcPath := filepath.Join(args.parentBundleDir, filepath.FromSlash(parentDM.BaseImage))
+			dstPath := filepath.Join(args.outDir, filepath.FromSlash(parentDM.BaseImage))
+			if err := copyFileVerbatim(srcPath, dstPath); err != nil {
+				return nil, fmt.Errorf("copy inherited seeded data %s: %w", dm.ID, err)
+			}
+			dm.Serial = serial
+			dm.BaseImage = parentDM.BaseImage
+			dm.BaseFormat = parentDM.BaseFormat
+			dm.BaseSHA256 = parentDM.BaseSHA256
+			continue
+		}
+
+		// Case 3: Stream subtree into a fresh deterministic ext4/qcow2 base data disk.
+		var dataFmt spec.DiskFormat
+		switch {
+		case disk.HasTool(spec.FormatQCOW2):
+			dataFmt = spec.FormatQCOW2
+		case disk.HasTool(spec.FormatExt4):
+			dataFmt = spec.FormatExt4
+		default:
+			return nil, fmt.Errorf("seeded data mount %s (%s) requires mke2fs + dqd-tar2ext4 (and optional qemu-img)", dm.ID, dm.Mountpoint)
+		}
+
+		srcTree := args.tree
+		srcOpeners := args.openers
+		if args.isIncremental && inheritedFromParent {
+			var err error
+			srcTree, srcOpeners, err = getFullTree()
+			if err != nil {
+				return nil, err
+			}
+		}
+
+		fileBytes, nodeCount := srcTree.EstimateSubtreeStats(relMP)
+		estBytes := fileBytes + nodeCount*4096
+		minMB := (estBytes*15/10)/(1024*1024) + 64
+		if minMB < 64 {
+			minMB = 64
+		}
+		targetMB := args.seededSizeMB
+		if targetMB <= 0 {
+			targetMB = (estBytes*15/10)/(1024*1024) + 2048
+			if targetMB < 4096 {
+				targetMB = 4096
+			}
+		}
+		sizeMB := targetMB
+		if minMB > sizeMB {
+			sizeMB = minMB
+		}
+		inodes := nodeCount*2 + 65536
+		if inodes < 262144 {
+			inodes = 262144
+		}
+		if targetMB > 0 && targetMB < 512 && nodeCount < 4096 {
+			// Keep small explicit-size disks (e.g. unit test fixtures) proportional so inode
+			// tables do not consume the entire virtual disk.
+			inodes = nodeCount*2 + 8192
+		}
+
+		ext := string(dataFmt)
+		tmpDataPath := filepath.Join(dataDir, fmt.Sprintf(".tmp-data-%02d-%s.%s", seededIdx-1, dm.ID, ext))
+		dataOpts := disk.Options{
+			UUIDSeed:            "dqd-data:" + dm.ID,
+			Ext4SizeMB:          sizeMB,
+			Ext4Inodes:          inodes,
+			Ext4Label:           truncateExt4Label("dqd-" + dm.ID),
+			Ext4DisableFeatures: args.ext4DisableFeats,
+		}
+		res, err := disk.BuildFromTarStream(ctx, dataFmt, dataOpts, tmpDataPath, func(w io.Writer) error {
+			return srcTree.WriteSubtreeTarWithOptions(srcOpeners, args.tempDir, relMP, fsstream.WriteTarOptions{
+				EmitRootEntry: true,
+			}, w)
+		})
+		if err != nil {
+			return nil, fmt.Errorf("build seeded data disk %s (%s): %w", dm.ID, dm.Mountpoint, err)
+		}
+
+		shaHex := strings.TrimPrefix(res.SHA256, "sha256:")
+		filename := fmt.Sprintf("data-%s-%s.base.%s", dm.ID, shaHex[:12], ext)
+		finalPath := filepath.Join(dataDir, filename)
+		if err := os.Rename(tmpDataPath, finalPath); err != nil {
+			_ = os.Remove(tmpDataPath)
+			return nil, fmt.Errorf("rename seeded data disk %s: %w", dm.ID, err)
+		}
+
+		stripSeededSubtreeKeepMountpoint(args.tree, dm.Mountpoint)
+		dm.Serial = serial
+		dm.BaseImage = "data/" + filename
+		dm.BaseFormat = res.Format
+		dm.BaseSHA256 = res.SHA256
+	}
+	return out, nil
+}
+
+func stripSeededSubtreeKeepMountpoint(tree *fsstream.Tree, mountpoint string) {
+	relMP := strings.TrimPrefix(mountpoint, "/")
+	mode := int64(0o755)
+	var savedXattrs map[string]string
+	if n, ok := tree.Nodes[relMP]; ok {
+		if n.Mode != 0 {
+			mode = n.Mode
+		}
+		if len(n.Xattrs) > 0 {
+			savedXattrs = make(map[string]string, len(n.Xattrs))
+			for k, v := range n.Xattrs {
+				savedXattrs[k] = v
+			}
+		}
+	}
+	tree.StripPath(mountpoint)
+	_ = tree.PutDir(mountpoint, mode)
+	if len(savedXattrs) > 0 {
+		if n, ok := tree.Nodes[relMP]; ok {
+			n.Xattrs = savedXattrs
+		}
+	}
+}
+
+func truncateExt4Label(s string) string {
+	if len(s) <= 16 {
+		return s
+	}
+	return s[:16]
 }
 
 func subtreeHasFiles(tree *fsstream.Tree, relDir string) bool {

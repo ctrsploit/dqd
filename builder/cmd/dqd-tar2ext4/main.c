@@ -490,6 +490,9 @@ int main(int argc, char **argv) {
 					case AE_IFIFO:
 						err = populate_special_node(fs, parent, base, entry, LINUX_S_IFIFO, EXT2_FT_FIFO, perm, uid, gid, mtime);
 						break;
+					case AE_IFSOCK:
+						err = populate_special_node(fs, parent, base, entry, LINUX_S_IFSOCK, EXT2_FT_SOCK, perm, uid, gid, mtime);
+						break;
 					default:
 						/* Skip unsupported entry types cleanly. */
 						break;

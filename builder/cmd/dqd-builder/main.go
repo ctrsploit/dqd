@@ -82,29 +82,32 @@ Commands:
 func runBuild(args []string) error {
 	fs := flag.NewFlagSet("build", flag.ContinueOnError)
 	var (
-		ociLayout    string
-		parentOCI    string
-		parentBundle string
-		kernelBundle string
-		outDir       string
-		tempDir      string
-		archStr      string
-		layerID      string
-		storageMode  string
-		formatStr    string
-		hostname     string
-		sshPubKey    string
-		sshPubFile   string
-		rwSizeMB     int64
-		dataMounts   stringSliceFlag
-		noAutoData   bool
-		skipInject   bool
-		skipKernel   bool
-		crossLayerW  bool
+		ociLayout        string
+		parentOCI        string
+		parentBundle     string
+		sharedDataBundle string
+		kernelBundle     string
+		outDir           string
+		tempDir          string
+		archStr          string
+		layerID          string
+		storageMode      string
+		formatStr        string
+		hostname         string
+		sshPubKey        string
+		sshPubFile       string
+		rwSizeMB         int64
+		seededDataSizeMB int64
+		dataMounts       stringSliceFlag
+		noAutoData       bool
+		skipInject       bool
+		skipKernel       bool
+		crossLayerW      bool
 	)
 	fs.StringVar(&ociLayout, "oci-layout", "", "Path to input OCI Image Layout directory (required)")
 	fs.StringVar(&parentOCI, "parent-oci-layout", "", "Optional parent OCI Image Layout for incremental logical layer")
 	fs.StringVar(&parentBundle, "parent-bundle", "", "Optional parent v2 bundle dir (vm-manifest.json + layers + kernel)")
+	fs.StringVar(&sharedDataBundle, "shared-data-bundle", "", "Optional v2 bundle dir whose seeded data disks are reused verbatim (e.g. K8s master -> worker)")
 	fs.StringVar(&kernelBundle, "kernel-bundle", "", "Optional standalone Kernel Bundle directory override")
 	fs.StringVar(&outDir, "out", "", "Output bundle directory (required)")
 	fs.StringVar(&tempDir, "temp-dir", "", "Temporary spool directory (defaults to TMPDIR)")
@@ -116,7 +119,8 @@ func runBuild(args []string) error {
 	fs.StringVar(&sshPubKey, "ssh-pubkey", "", "SSH public key string for /root/.ssh/authorized_keys")
 	fs.StringVar(&sshPubFile, "ssh-pubkey-file", "", "Path to SSH public key file for /root/.ssh/authorized_keys")
 	fs.Int64Var(&rwSizeMB, "rw-size-mb", 0, "Sparse writable disk size in MiB (default 10240 or inherited)")
-	fs.Var(&dataMounts, "data-mount", "Repeatable empty data mount spec '<id>:<mountpoint>' (e.g. docker:/var/lib/docker)")
+	fs.Int64Var(&seededDataSizeMB, "seeded-data-size-mb", 0, "Minimum virtual size in MiB for newly built seeded ext4 data disks (default auto >= 4096)")
+	fs.Var(&dataMounts, "data-mount", "Repeatable data mount spec '<id>:<mountpoint>[:empty|:seeded[=<base-image>]]'")
 	fs.BoolVar(&noAutoData, "no-auto-data-mounts", false, "Disable automatic detection of empty /var/lib/{docker,containerd,containers} mounts")
 	fs.BoolVar(&skipInject, "skip-inject", false, "Skip static guest config injection")
 	fs.BoolVar(&skipKernel, "skip-kernel", false, "Skip Kernel Bundle extraction (builds rootfs block image only)")
@@ -133,7 +137,7 @@ func runBuild(args []string) error {
 		sshPubKey = strings.TrimSpace(string(b))
 	}
 
-	parsedDataMounts, err := parseDataMountFlags(dataMounts)
+	parsedDataMounts, seededSources, err := parseDataMountFlags(dataMounts)
 	if err != nil {
 		return err
 	}
@@ -142,6 +146,7 @@ func runBuild(args []string) error {
 		OCILayoutDir:        ociLayout,
 		ParentOCILayoutDir:  parentOCI,
 		ParentBundleDir:     parentBundle,
+		SharedDataBundleDir: sharedDataBundle,
 		KernelBundleDir:     kernelBundle,
 		Arch:                spec.Arch(archStr),
 		OutDir:              outDir,
@@ -150,9 +155,11 @@ func runBuild(args []string) error {
 		StorageMode:         spec.StorageMode(storageMode),
 		PreferredFormat:     spec.DiskFormat(formatStr),
 		RWDiskSizeMB:        rwSizeMB,
+		SeededDataSizeMB:    seededDataSizeMB,
 		Hostname:            hostname,
 		SSHAuthorizedKey:    sshPubKey,
 		DataMounts:          parsedDataMounts,
+		SeededDataSources:   seededSources,
 		DisableAutoDataMnt:  noAutoData,
 		SkipGuestInject:     skipInject,
 		SkipKernelExtract:   skipKernel,
@@ -173,24 +180,47 @@ func runBuild(args []string) error {
 	return nil
 }
 
-func parseDataMountFlags(items []string) ([]spec.DataMount, error) {
+func parseDataMountFlags(items []string) ([]spec.DataMount, map[string]string, error) {
 	var out []spec.DataMount
+	seededSources := make(map[string]string)
 	for _, item := range items {
-		id, mp, ok := strings.Cut(item, ":")
-		if !ok || id == "" || mp == "" {
-			return nil, fmt.Errorf("invalid --data-mount %q (expected <id>:<mountpoint>)", item)
+		id, rest, ok := strings.Cut(item, ":")
+		if !ok || id == "" || rest == "" {
+			return nil, nil, fmt.Errorf("invalid --data-mount %q (expected <id>:<mountpoint>[:empty|:seeded[=<base-image>]])", item)
 		}
-		// Allow optional trailing ":empty".
-		if before, found := strings.CutSuffix(mp, ":empty"); found {
-			mp = before
+		mp := rest
+		mode := spec.DataMountEmpty
+		if mpPart, modePart, hasMode := strings.Cut(rest, ":"); hasMode {
+			mp = mpPart
+			switch {
+			case modePart == "" || modePart == "empty":
+				mode = spec.DataMountEmpty
+			case modePart == "seeded":
+				mode = spec.DataMountSeeded
+			case strings.HasPrefix(modePart, "seeded="):
+				mode = spec.DataMountSeeded
+				src := strings.TrimPrefix(modePart, "seeded=")
+				if src == "" {
+					return nil, nil, fmt.Errorf("invalid --data-mount %q: seeded= requires a base image path", item)
+				}
+				seededSources[mp] = src
+			default:
+				return nil, nil, fmt.Errorf("invalid --data-mount %q: unknown mode %q (expected empty or seeded)", item, modePart)
+			}
+		}
+		if mp == "" {
+			return nil, nil, fmt.Errorf("invalid --data-mount %q: mountpoint is empty", item)
 		}
 		out = append(out, spec.DataMount{
 			ID:         id,
 			Mountpoint: mp,
-			Mode:       spec.DataMountEmpty,
+			Mode:       mode,
 		})
 	}
-	return out, nil
+	if len(seededSources) == 0 {
+		seededSources = nil
+	}
+	return out, seededSources, nil
 }
 
 func runPack(args []string) error {
