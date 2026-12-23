@@ -761,8 +761,25 @@ func (t *Tree) RestoreFileFrom(dstAbs, srcAbs string) bool {
 // EstimateStats computes the total unique surviving regular-file payload bytes
 // and total node count in the VFS tree (used to size single_ext4 images cleanly).
 func (t *Tree) EstimateStats() (fileBytes int64, nodeCount int64) {
+	return t.EstimateSubtreeStats("")
+}
+
+// EstimateSubtreeStats computes the total unique surviving regular-file payload
+// bytes and node count under prefix (or the entire tree when prefix == "").
+func (t *Tree) EstimateSubtreeStats(prefix string) (fileBytes int64, nodeCount int64) {
+	normPrefix := ""
+	if prefix != "" {
+		var ok bool
+		normPrefix, ok = NormalizePath(prefix)
+		if !ok {
+			return 0, 0
+		}
+	}
 	seen := make(map[*PayloadRef]struct{})
-	for _, n := range t.Nodes {
+	for p, n := range t.Nodes {
+		if normPrefix != "" && p != normPrefix && !strings.HasPrefix(p, normPrefix+"/") {
+			continue
+		}
 		nodeCount++
 		if n.Group != nil && n.Group.Payload != nil {
 			if _, ok := seen[n.Group.Payload]; !ok {

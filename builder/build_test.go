@@ -313,7 +313,11 @@ func TestBuildIncrementalLayeredAndAutoDataMounts(t *testing.T) {
 	for _, dm := range seededRes.Manifest.DataMounts {
 		seededMounts[dm.Mountpoint] = dm.Mode
 	}
-	if _, shadowed := seededMounts["/var/lib/containerd"]; shadowed {
+	if disk.HasTool(spec.FormatQCOW2) || disk.HasTool(spec.FormatExt4) {
+		if seededMounts["/var/lib/containerd"] != spec.DataMountSeeded {
+			t.Fatalf("expected populated /var/lib/containerd to promote to seeded mount, got %+v", seededRes.Manifest.DataMounts)
+		}
+	} else if _, shadowed := seededMounts["/var/lib/containerd"]; shadowed {
 		t.Fatalf("expected inherited empty /var/lib/containerd mount to be dropped when child populates it: %+v", seededRes.Manifest.DataMounts)
 	}
 	if seededMounts["/var/lib/docker"] != spec.DataMountEmpty {
@@ -321,6 +325,199 @@ func TestBuildIncrementalLayeredAndAutoDataMounts(t *testing.T) {
 	}
 	if len(seededRes.Manifest.RWDisk.Ext4DisableFeatures) != 1 || seededRes.Manifest.RWDisk.Ext4DisableFeatures[0] != "orphan_file" {
 		t.Fatalf("expected RWDisk.Ext4DisableFeatures refreshed from swapped older kernel, got %+v", seededRes.Manifest.RWDisk.Ext4DisableFeatures)
+	}
+}
+
+func TestBuildSeededDataSharingAcrossMasterAndWorker(t *testing.T) {
+	if !disk.HasTool(spec.FormatSquashFS) && !disk.HasTool(spec.FormatEROFS) {
+		t.Skip("neither sqfstar nor mkfs.erofs installed")
+	}
+
+	makeTar := func(files map[string][]byte) []byte {
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		for name, body := range files {
+			_ = tw.WriteHeader(&tar.Header{
+				Format:   tar.FormatPAX,
+				Name:     name,
+				Typeflag: tar.TypeReg,
+				Mode:     0o755,
+				Size:     int64(len(body)),
+			})
+			_, _ = tw.Write(body)
+		}
+		_ = tw.Close()
+		return buf.Bytes()
+	}
+
+	kver := "6.8.0-163-generic"
+	baseLayer := makeTar(map[string][]byte{
+		"usr/lib/systemd/systemd":                              []byte("ELF-SYSTEMD"),
+		"usr/lib/systemd/system/serial-getty@.service":         []byte("[Unit]\n"),
+		"usr/local/bin/containerd":                             []byte("ELF-CONTAINERD"),
+		"boot/vmlinuz-" + kver:                                 []byte("FAKE-VMLINUZ"),
+		"boot/config-" + kver:                                  []byte("CONFIG_EROFS_FS=m\nCONFIG_EROFS_FS_ZIP=y\nCONFIG_SQUASHFS=m\nCONFIG_SQUASHFS_LZ4=y\nCONFIG_OVERLAY_FS=y\nCONFIG_EXT4_FS=y\nCONFIG_VIRTIO_BLK=y\n"),
+		"usr/lib/modules/" + kver + "/modules.dep":             []byte("kernel/fs/erofs/erofs.ko:\n"),
+		"usr/lib/modules/" + kver + "/modules.builtin":         []byte("kernel/fs/ext4/ext4.ko\nkernel/fs/overlayfs/overlay.ko\nkernel/drivers/block/virtio_blk.ko\n"),
+		"usr/lib/modules/" + kver + "/kernel/fs/erofs/erofs.ko": []byte("\x7fELF-EROFS"),
+	})
+	masterDelta := makeTar(map[string][]byte{
+		"etc/kubernetes/admin.conf":                                        []byte("MASTER-KUBECONFIG"),
+		"var/lib/containerd/io.containerd.content.v1.content/blobs/k8s":    []byte("PREPULLED-K8S-IMAGES"),
+		"var/lib/containerd-fuse-overlayfs/metadata.db":                    []byte("PREUNPACKED-SNAPSHOTS"),
+	})
+	workerDelta := makeTar(map[string][]byte{
+		"etc/kubernetes/kubelet.conf":                                      []byte("WORKER-KUBELET"),
+		"var/lib/containerd/io.containerd.content.v1.content/blobs/subset": []byte("WORKER-SUBSET"),
+	})
+
+	baseOCI := t.TempDir()
+	writeMultiLayerOCILayout(t, baseOCI, [][]byte{baseLayer})
+	masterOCI := t.TempDir()
+	writeMultiLayerOCILayout(t, masterOCI, [][]byte{baseLayer, masterDelta})
+	workerOCI := t.TempDir()
+	writeMultiLayerOCILayout(t, workerOCI, [][]byte{baseLayer, workerDelta})
+
+	baseOut := t.TempDir()
+	baseRes, err := Build(context.Background(), BuildRequest{
+		OCILayoutDir: baseOCI,
+		OutDir:       baseOut,
+		LayerID:      "00-k8s-base",
+	})
+	if err != nil {
+		t.Fatalf("Build base: %v", err)
+	}
+
+	// Create a synthetic shared seeded base image (runs even on hosts without dqd-tar2ext4 in PATH).
+	sharedBasePath := filepath.Join(t.TempDir(), "shared-containerd.base.qcow2")
+	if err := os.WriteFile(sharedBasePath, []byte("SYNTHETIC-SHARED-SEEDED-QCOW2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	masterOut := t.TempDir()
+	masterRes, err := Build(context.Background(), BuildRequest{
+		OCILayoutDir:       masterOCI,
+		ParentOCILayoutDir: baseOCI,
+		ParentBundleDir:    baseOut,
+		OutDir:             masterOut,
+		LayerID:            "01-k8s-master",
+		DisableAutoDataMnt: true,
+		DataMounts: []spec.DataMount{{
+			ID:         "containerd",
+			Mountpoint: "/var/lib/containerd",
+			Mode:       spec.DataMountSeeded,
+		}},
+		SeededDataSources: map[string]string{
+			"/var/lib/containerd": sharedBasePath,
+		},
+	})
+	if err != nil {
+		t.Fatalf("Build master: %v", err)
+	}
+
+	workerOut := t.TempDir()
+	workerRes, err := Build(context.Background(), BuildRequest{
+		OCILayoutDir:        workerOCI,
+		ParentOCILayoutDir:  baseOCI,
+		ParentBundleDir:     baseOut,
+		SharedDataBundleDir: masterOut,
+		OutDir:              workerOut,
+		LayerID:             "01-k8s-worker",
+		DisableAutoDataMnt:  true,
+	})
+	if err != nil {
+		t.Fatalf("Build worker: %v", err)
+	}
+
+	// Verify shared base layer + shared seeded data base disk have identical SHA256.
+	if masterRes.Manifest.RootfsLayers[0].SHA256 != baseRes.LayerSHA256 ||
+		workerRes.Manifest.RootfsLayers[0].SHA256 != baseRes.LayerSHA256 {
+		t.Fatalf("expected identical base rootfs layer SHA256 across master and worker")
+	}
+	if len(masterRes.Manifest.DataMounts) != 1 || len(workerRes.Manifest.DataMounts) != 1 {
+		t.Fatalf("expected 1 seeded data mount on master and worker, got master=%+v worker=%+v",
+			masterRes.Manifest.DataMounts, workerRes.Manifest.DataMounts)
+	}
+	mDM, wDM := masterRes.Manifest.DataMounts[0], workerRes.Manifest.DataMounts[0]
+	if mDM.Mode != spec.DataMountSeeded || wDM.Mode != spec.DataMountSeeded {
+		t.Fatalf("expected seeded mode on both nodes, got master=%+v worker=%+v", mDM, wDM)
+	}
+	if mDM.Serial != "dqd-data-00" || wDM.Serial != "dqd-data-00" {
+		t.Fatalf("expected serial dqd-data-00, got master=%q worker=%q", mDM.Serial, wDM.Serial)
+	}
+	if mDM.BaseSHA256 != wDM.BaseSHA256 || mDM.BaseImage != wDM.BaseImage {
+		t.Fatalf("seeded data disk mismatch: master=%+v worker=%+v", mDM, wDM)
+	}
+
+	// Verify worker stripped /var/lib/containerd from its delta rootfs provenance.
+	stripped := false
+	for _, sp := range workerRes.Manifest.Provenance.StrippedPaths {
+		if sp == "/var/lib/containerd" {
+			stripped = true
+		}
+	}
+	if !stripped {
+		t.Fatalf("expected /var/lib/containerd recorded in worker stripped_paths, got %v", workerRes.Manifest.Provenance.StrippedPaths)
+	}
+
+	// Verify oci.Pack emits identical shared data:containerd OCI layer digests for master & worker.
+	rtOCI := t.TempDir()
+	writeSyntheticOCILayout(t, rtOCI, makeTar(map[string][]byte{"usr/local/bin/dqd-launch": []byte("LAUNCH")}))
+
+	mPack, err := oci.Pack(oci.PackRequest{RuntimeOCIDir: rtOCI, BundleDir: masterOut, OutOCIDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("Pack master: %v", err)
+	}
+	wPack, err := oci.Pack(oci.PackRequest{RuntimeOCIDir: rtOCI, BundleDir: workerOut, OutOCIDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("Pack worker: %v", err)
+	}
+	findRole := func(layers []oci.PackedLayerInfo, role string) string {
+		for _, l := range layers {
+			if l.Role == role {
+				return l.Digest
+			}
+		}
+		return ""
+	}
+	if d1, d2 := findRole(mPack.Layers, "data:containerd"), findRole(wPack.Layers, "data:containerd"); d1 == "" || d1 != d2 {
+		t.Fatalf("expected identical packed data:containerd OCI digest across master & worker, got %q vs %q", d1, d2)
+	}
+
+	// Guard: OutDir == SharedDataBundleDir must fail instead of mutating shared bundle in place.
+	if _, err := Build(context.Background(), BuildRequest{
+		OCILayoutDir:        workerOCI,
+		ParentOCILayoutDir:  baseOCI,
+		ParentBundleDir:     baseOut,
+		SharedDataBundleDir: masterOut,
+		OutDir:              masterOut,
+	}); err == nil {
+		t.Fatal("expected error when OutDir equals SharedDataBundleDir")
+	}
+
+	// Verify a child inheriting a parent's seeded /var/lib/containerd does NOT get
+	// downgraded back to empty even when auto-detection sees /usr/local/bin/containerd
+	// in its delta layer without modifying /var/lib/containerd files.
+	childDelta := makeTar(map[string][]byte{
+		"usr/local/bin/containerd": []byte("UPDATED-CONTAINERD-BIN"),
+		"root/cve-poc.sh":          []byte("#!/bin/sh\n"),
+	})
+	childOCI := t.TempDir()
+	writeMultiLayerOCILayout(t, childOCI, [][]byte{baseLayer, masterDelta, childDelta})
+	childOut := t.TempDir()
+	childRes, err := Build(context.Background(), BuildRequest{
+		OCILayoutDir:       childOCI,
+		ParentOCILayoutDir: masterOCI,
+		ParentBundleDir:    masterOut,
+		OutDir:             childOut,
+		LayerID:            "02-cve-child",
+	})
+	if err != nil {
+		t.Fatalf("Build child inheriting seeded parent: %v", err)
+	}
+	if len(childRes.Manifest.DataMounts) != 1 || childRes.Manifest.DataMounts[0].Mode != spec.DataMountSeeded ||
+		childRes.Manifest.DataMounts[0].BaseSHA256 != mDM.BaseSHA256 {
+		t.Fatalf("expected inherited seeded mount preserved verbatim, got %+v", childRes.Manifest.DataMounts)
 	}
 }
 

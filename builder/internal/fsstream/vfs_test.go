@@ -290,6 +290,26 @@ func TestDetectGuestInitAndApplyDefaults(t *testing.T) {
 	}
 }
 
+func TestAutoEnableContainerdService(t *testing.T) {
+	l0 := buildTarBytes(t, []tarEntrySpec{
+		{hdr: tar.Header{Name: "usr/lib/systemd/systemd", Mode: 0o755}, body: []byte("systemd")},
+		{hdr: tar.Header{Name: "usr/lib/systemd/system/serial-getty@.service", Mode: 0o644}},
+		{hdr: tar.Header{Name: "usr/local/lib/systemd/system/containerd.service", Mode: 0o644}},
+	})
+	openers := []LayerOpener{memLayer(l0)}
+	tree, err := MergeLayers(openers, MergeOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyGuestDefaults(tree, openers, GuestInjectConfig{Hostname: "k8s"}); err != nil {
+		t.Fatal(err)
+	}
+	ln := tree.Nodes["etc/systemd/system/multi-user.target.wants/containerd.service"]
+	if ln == nil || ln.Typeflag != tar.TypeSymlink || ln.Linkname != "/usr/local/lib/systemd/system/containerd.service" {
+		t.Fatalf("expected containerd.service auto-enabled, got %+v", ln)
+	}
+}
+
 func TestMergedUsrSymlinkResolution(t *testing.T) {
 	l0 := buildTarBytes(t, []tarEntrySpec{
 		{hdr: tar.Header{Name: "usr/lib/", Typeflag: tar.TypeDir, Mode: 0o755}},
@@ -378,6 +398,10 @@ func TestSystemdResolvedDeclarativeInjection(t *testing.T) {
 		}
 		if ln := tree.Nodes["etc/systemd/system/sysinit.target.wants/systemd-resolved.service"]; ln == nil || ln.Typeflag != tar.TypeSymlink {
 			t.Fatalf("expected sysinit.target.wants/systemd-resolved.service symlink, got %+v", ln)
+		}
+		netUnit := tree.Nodes["etc/systemd/network/90-dqd-dhcp.network"]
+		if netUnit == nil || !bytes.Contains(netUnit.Group.Payload.Inline, []byte("!eth1")) {
+			t.Fatalf("expected 90-dqd-dhcp.network excluding !eth1 for dual-NIC clusters, got %+v", netUnit)
 		}
 		if ln := tree.Nodes["etc/systemd/system/dbus-org.freedesktop.resolve1.service"]; ln == nil || ln.Typeflag != tar.TypeSymlink {
 			t.Fatalf("expected dbus-org.freedesktop.resolve1.service alias symlink, got %+v", ln)

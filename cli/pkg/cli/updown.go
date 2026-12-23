@@ -71,9 +71,13 @@ func (a *App) upCmd() *cobra.Command {
 				}
 				if reset {
 					c := ctx()
-					if ctr, cerr := findProjectContainer(c, res.Env.Project, true); cerr == nil && ctr != nil && ctr.State == "running" {
-						if serr := docker.StopContainer(c, ctr.Name); serr != nil {
-							return fmt.Errorf("stop running container before reset: %w", serr)
+					if ctrs, cerr := findProjectContainers(c, res.Env.Project, true); cerr == nil {
+						for _, ctr := range ctrs {
+							if ctr.State == "running" {
+								if serr := docker.StopContainer(c, ctr.Name); serr != nil {
+									return fmt.Errorf("stop running container %s before reset: %w", ctr.Name, serr)
+								}
+							}
 						}
 					}
 					if _, err := wipeStateDisks(stateDir); err != nil {
@@ -85,6 +89,7 @@ func (a *App) upCmd() *cobra.Command {
 				overridePath := filepath.Join(stateDir, "override.yml")
 				opts := v2UpOverrides{
 					Service:   svcName,
+					Services:  res.Env.Services,
 					StateDir:  stateDir,
 					KernelDir: absKernelDir,
 					Cmdline:   strings.TrimSpace(cmdline),
