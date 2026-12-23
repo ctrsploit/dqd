@@ -5295,12 +5295,13 @@
       "path": "kubernetes/v1.34.0/containerd/v2.1.4/base",
       "has_compose": false,
       "env_image": "kubernetes-v1.34.0_containerd-v2.1.4_base",
-      "env_version": "v0.1.0",
+      "env_version": "v0.1.1",
       "ssh_user": "root",
       "ssh_password": "root",
       "project": "base",
       "skip_ssh_config": true,
-      "compose_hash": "sha256:2dab4ed5760dd98d048f29932d7ad32a5fe304da730a6bc009c5cac941c5f032"
+      "builder_version": 2,
+      "compose_hash": "sha256:3a73a9d7bffd568fb7e78e8b2885bf7404a4082bbfe5b9e3839e2be54b14c37a"
     },
     {
       "path": "kubernetes/v1.34.0/containerd/v2.1.4/calico/default",

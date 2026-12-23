@@ -178,10 +178,15 @@ prepare_ssh_key
 log_disk_budget
 
 # Builder v2 (and the dqd/v2 runtime image) runs strictly unprivileged without
-# d2vm or libguestfs/virt-sparsify, so it does not require the runner disk
-# reclaim or nested builder VM workaround.
+# d2vm or libguestfs/virt-sparsify, so single-node envs do not require the
+# runner disk reclaim or nested builder VM workaround. Multi-node cluster envs
+# still run heavy dual-buildx ctr builds before v2 vm/dqd, so reclaim unused
+# runner SDKs on GitHub Actions to keep ample disk headroom on /.
 if [[ "$(env_value BUILDER)" == "v2" || "${ENV_DIR}" == "dqd/v2" ]]; then
     echo "[ci] v2 path detected for ${ENV_DIR}; running rootless v2 pipeline"
+    if [[ -z "$(env_value IMAGE)" && -d "${ENV_DIR}/master" && -d "${ENV_DIR}/worker" ]]; then
+        reclaim_runner_disk
+    fi
     run_direct_ci
     exit 0
 fi
