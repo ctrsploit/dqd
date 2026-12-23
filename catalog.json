@@ -3625,12 +3625,12 @@
       "path": "dqd/v2",
       "has_compose": false,
       "env_image": "dqd",
-      "env_version": "v2.0.1",
+      "env_version": "v2.0.2",
       "ssh_user": "root",
       "ssh_password": "root",
       "project": "v2",
       "skip_ssh_config": true,
-      "compose_hash": "sha256:a54dd7f4799a78d41305d8b27aa9be0df3e250c932eeea91307e427b9c5cf309"
+      "compose_hash": "sha256:e90894d03b7a0f65b1a52ba51049fb7aeaa5a0427b4eebf7c80c6dadabb23241"
     },
     {
       "path": "fedora/45",

@@ -2,4 +2,7 @@
 
 package main
 
-const sysFinitModule = 273
+const (
+	sysInitModule  = 105
+	sysFinitModule = 273
+)

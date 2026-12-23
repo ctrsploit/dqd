@@ -732,6 +732,56 @@ func (t *Tree) ReadFiles(layers []LayerOpener, predicate func(relPath string, n 
 	return result, nil
 }
 
+// RestoreFileFrom replaces dstAbs with the existing node at srcAbs (moving
+// its inode payload/metadata without loading payload bytes into RAM) and removes
+// srcAbs. Used to undo container dpkg-divert stubs such as /sbin/initctl.distrib.
+func (t *Tree) RestoreFileFrom(dstAbs, srcAbs string) bool {
+	dst, ok1 := NormalizePath(dstAbs)
+	src, ok2 := NormalizePath(srcAbs)
+	if !ok1 || !ok2 || dst == "" || src == "" || dst == src {
+		return false
+	}
+	dst = t.resolveParentSymlinks(dst)
+	src = t.resolveParentSymlinks(src)
+	srcNode, exists := t.Nodes[src]
+	if !exists {
+		return false
+	}
+	t.removeSubtree(dst)
+	cloned := *srcNode
+	cloned.Path = dst
+	t.Nodes[dst] = &cloned
+	delete(t.Nodes, src)
+	t.ensureParents()
+	t.recordInjected("/" + dst)
+	t.recordStripped("/" + src)
+	return true
+}
+
+// EstimateStats computes the total unique surviving regular-file payload bytes
+// and total node count in the VFS tree (used to size single_ext4 images cleanly).
+func (t *Tree) EstimateStats() (fileBytes int64, nodeCount int64) {
+	seen := make(map[*PayloadRef]struct{})
+	for _, n := range t.Nodes {
+		nodeCount++
+		if n.Group != nil && n.Group.Payload != nil {
+			if _, ok := seen[n.Group.Payload]; !ok {
+				seen[n.Group.Payload] = struct{}{}
+				fileBytes += n.Group.Payload.Size
+			}
+		}
+	}
+	return fileBytes, nodeCount
+}
+
+// WriteTarOptions controls canonical tar stream emission.
+type WriteTarOptions struct {
+	// EmitRootEntry emits an explicit "./" root directory header (including any
+	// root-level xattrs such as security.selinux). Supported by mkfs.erofs and
+	// dqd-tar2ext4; must be false for sqfstar which rejects "." pathnames.
+	EmitRootEntry bool
+}
+
 // WriteTar streams the entire merged VFS as a deterministic, lexicographically
 // ordered PAX tar stream to w.
 //
@@ -740,13 +790,23 @@ func (t *Tree) ReadFiles(layers []LayerOpener, predicate func(relPath string, n 
 // temporary disk usage strictly <= 1.0x surviving regular file bytes with zero
 // host directory extraction, mknod, chown, or setxattr syscalls.
 func (t *Tree) WriteTar(layers []LayerOpener, tempDir string, w io.Writer) error {
-	return t.WriteSubtreeTar(layers, tempDir, "", w)
+	return t.WriteSubtreeTarWithOptions(layers, tempDir, "", WriteTarOptions{}, w)
+}
+
+// WriteTarWithOptions streams the entire merged VFS with explicit tar options.
+func (t *Tree) WriteTarWithOptions(layers []LayerOpener, tempDir string, opts WriteTarOptions, w io.Writer) error {
+	return t.WriteSubtreeTarWithOptions(layers, tempDir, "", opts, w)
 }
 
 // WriteSubtreeTar streams either the full tree (prefix == "") or a stripped
 // subtree rooted at prefix (e.g. "usr/lib/modules/6.8.0-79-generic") as a
 // deterministic PAX tar stream to w.
 func (t *Tree) WriteSubtreeTar(layers []LayerOpener, tempDir, prefix string, w io.Writer) error {
+	return t.WriteSubtreeTarWithOptions(layers, tempDir, prefix, WriteTarOptions{}, w)
+}
+
+// WriteSubtreeTarWithOptions streams a subtree with configurable root entry emission.
+func (t *Tree) WriteSubtreeTarWithOptions(layers []LayerOpener, tempDir, prefix string, opts WriteTarOptions, w io.Writer) error {
 	t.ensureParents()
 
 	normPrefix := ""
@@ -868,9 +928,28 @@ func (t *Tree) WriteSubtreeTar(layers []LayerOpener, tempDir, prefix string, w i
 	emittedGroup := make(map[*LinkGroup]string)
 
 	for _, it := range items {
-		// Omit explicit "." root entry: sqfstar rejects "." pathnames and both
-		// mkfs.erofs --tar=f and sqfstar create the root inode implicitly.
+		// Omit explicit "." root entry unless requested (sqfstar rejects "." pathnames,
+		// while mkfs.erofs --tar=f and dqd-tar2ext4 accept "./" to carry root xattrs).
 		if it.outPath == "" {
+			if !opts.EmitRootEntry {
+				continue
+			}
+			n := it.node
+			hdr := &tar.Header{
+				Format:     tar.FormatPAX,
+				Name:       "./",
+				Typeflag:   tar.TypeDir,
+				Mode:       n.Mode,
+				Uid:        n.Uid,
+				Gid:        n.Gid,
+				Uname:      n.Uname,
+				Gname:      n.Gname,
+				ModTime:    n.ModTime,
+				PAXRecords: buildXattrPAX(n.Xattrs),
+			}
+			if err := tw.WriteHeader(hdr); err != nil {
+				return fmt.Errorf("write root header: %w", err)
+			}
 			continue
 		}
 		tarName := it.outPath

@@ -83,3 +83,24 @@ func TestCollectLayerModuleDirsMergedUsrDelta(t *testing.T) {
 		t.Fatalf("collectLayerModuleDirs = %v, want %v", got, want)
 	}
 }
+
+func TestParseCmdlineLegacyAndSELinuxRoot(t *testing.T) {
+	cfgSingle, err := parseCmdline("console=ttyS0 dqd.mode=single_ext4 dqd.rw=dqd-root-rw:ext4 dqd.mods=dqd-mods:ext4 dqd.init=/sbin/init")
+	if err != nil {
+		t.Fatalf("parse single_ext4 cmdline: %v", err)
+	}
+	if cfgSingle.mode != spec.StorageModeSingleExt4 || cfgSingle.rw.serial != "dqd-root-rw" || cfgSingle.mods == nil || cfgSingle.mods.fstype != "ext4" {
+		t.Fatalf("unexpected single_ext4 config: %+v", cfgSingle)
+	}
+	if len(cfgSingle.layers) != 0 {
+		t.Fatalf("single_ext4 should have no ro layers, got %+v", cfgSingle.layers)
+	}
+
+	cfgSELinux, err := parseCmdline("dqd.mode=layered_overlay dqd.layers=dqd-layer-00:squashfs dqd.rw=dqd-root-rw:ext4 dqd.root_selinux=system_u:object_r:root_t:s0")
+	if err != nil {
+		t.Fatalf("parse selinux cmdline: %v", err)
+	}
+	if cfgSELinux.rootSELinux != "system_u:object_r:root_t:s0" {
+		t.Fatalf("rootSELinux = %q, want system_u:object_r:root_t:s0", cfgSELinux.rootSELinux)
+	}
+}

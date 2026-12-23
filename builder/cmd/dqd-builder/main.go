@@ -90,6 +90,7 @@ func runBuild(args []string) error {
 		tempDir      string
 		archStr      string
 		layerID      string
+		storageMode  string
 		formatStr    string
 		hostname     string
 		sshPubKey    string
@@ -109,7 +110,8 @@ func runBuild(args []string) error {
 	fs.StringVar(&tempDir, "temp-dir", "", "Temporary spool directory (defaults to TMPDIR)")
 	fs.StringVar(&archStr, "arch", "", "Target architecture (amd64 or arm64; defaults to image arch)")
 	fs.StringVar(&layerID, "layer-id", "", "Logical layer identifier (default 00-base or NN-delta)")
-	fs.StringVar(&formatStr, "format", "", "Preferred read-only block format (erofs or squashfs; default auto)")
+	fs.StringVar(&storageMode, "storage-mode", "", "Storage mode override: layered_overlay or single_ext4 (default auto from kernel-meta)")
+	fs.StringVar(&formatStr, "format", "", "Preferred block format (erofs, squashfs, ext4, or qcow2; default auto)")
 	fs.StringVar(&hostname, "hostname", "", "Guest hostname (defaults to dqd-vm on base builds; inherited on delta)")
 	fs.StringVar(&sshPubKey, "ssh-pubkey", "", "SSH public key string for /root/.ssh/authorized_keys")
 	fs.StringVar(&sshPubFile, "ssh-pubkey-file", "", "Path to SSH public key file for /root/.ssh/authorized_keys")
@@ -145,6 +147,7 @@ func runBuild(args []string) error {
 		OutDir:              outDir,
 		TempDir:             tempDir,
 		LayerID:             layerID,
+		StorageMode:         spec.StorageMode(storageMode),
 		PreferredFormat:     spec.DiskFormat(formatStr),
 		RWDiskSizeMB:        rwSizeMB,
 		Hostname:            hostname,

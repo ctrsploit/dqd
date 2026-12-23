@@ -224,12 +224,25 @@ func ExtractFromTreeWithOptions(
 	// Build modules.img directly from the merged VFS subtree.
 	modsImgPath := filepath.Join(outBundleDir, "modules.img")
 	diskOpts := disk.Options{
-		EROFSProfile: caps.FS.EROFSProfile,
-		SquashFSComp: PickSquashFSComp(caps.FS.SquashFSComp),
-		UUIDSeed:     "dqd-modules:" + kver,
+		EROFSProfile:        caps.FS.EROFSProfile,
+		SquashFSComp:        PickSquashFSComp(caps.FS.SquashFSComp),
+		UUIDSeed:            "dqd-modules:" + kver,
+		Ext4DisableFeatures: caps.FS.Ext4DisableFeatures,
+		Ext4Label:           "dqd-mods",
+	}
+	if modFmt == spec.FormatExt4 {
+		modBytes, modNodes := tree.EstimateStats()
+		sizeMB := (modBytes*15/10)/(1024*1024) + 64
+		if sizeMB < 128 {
+			sizeMB = 128
+		}
+		diskOpts.Ext4SizeMB = sizeMB
+		diskOpts.Ext4Inodes = maxInt64(modNodes*2+4096, 16384)
 	}
 	modsRes, err := disk.BuildFromTarStream(ctx, modFmt, diskOpts, modsImgPath, func(w io.Writer) error {
-		return tree.WriteSubtreeTar(layers, tempDir, modRoot, w)
+		return tree.WriteSubtreeTarWithOptions(layers, tempDir, modRoot, fsstream.WriteTarOptions{
+			EmitRootEntry: modFmt != spec.FormatSquashFS,
+		}, w)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build modules.img: %w", err)
@@ -354,7 +367,17 @@ func selectBlockFormat(fs spec.FSCapabilities, preferred spec.DiskFormat) (spec.
 	if fs.EROFS && disk.HasTool(spec.FormatEROFS) {
 		return spec.FormatEROFS, nil
 	}
-	return "", errors.New("no compatible userspace block image builder available (need mkfs.erofs or sqfstar matching kernel capabilities)")
+	if fs.Ext4 && disk.HasTool(spec.FormatExt4) {
+		return spec.FormatExt4, nil
+	}
+	return "", errors.New("no compatible userspace block image builder available (need mkfs.erofs, sqfstar, or mke2fs+dqd-tar2ext4 matching kernel capabilities)")
+}
+
+func maxInt64(a, b int64) int64 {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 // PickSquashFSComp selects the preferred SquashFS compressor from the kernel's
@@ -616,7 +639,9 @@ func inferCapabilities(rel spec.KernelRelease, cfgData []byte, deps map[string][
 
 	erofs := cfgEnabled("CONFIG_EROFS_FS") || hasMod("erofs")
 	squashfs := cfgEnabled("CONFIG_SQUASHFS") || hasMod("squashfs")
-	overlayfs := cfgEnabled("CONFIG_OVERLAY_FS") || hasMod("overlay")
+	// Mainline overlayfs with workdir= support was merged in Linux 3.18; older
+	// kernels (e.g. 3.2/3.13) lack compatible overlayfs and auto-select single_ext4.
+	overlayfs := rel.AtLeast(3, 18, 0) && (cfgEnabled("CONFIG_OVERLAY_FS") || hasMod("overlay"))
 	ext4 := cfgEnabled("CONFIG_EXT4_FS") || hasMod("ext4")
 
 	// Fallback heuristic when kernel config and modules.builtin are both unavailable.
@@ -661,10 +686,16 @@ func inferCapabilities(rel spec.KernelRelease, cfgData []byte, deps map[string][
 	}
 
 	var ext4Disable []string
-	if !rel.AtLeast(3, 18, 0) {
-		ext4Disable = []string{"has_journal", "metadata_csum", "orphan_file", "64bit"}
-	} else if !rel.AtLeast(5, 16, 0) {
-		// Linux 5.15 and earlier lack full ext4 orphan_file support enabled by modern e2fsprogs.
+	switch {
+	case !rel.AtLeast(3, 18, 0):
+		// Linux < 3.18 lacks metadata_csum, metadata_csum_seed, orphan_file, and
+		// older 3.x e2fs compatibility is safest without 64bit (keep has_journal).
+		ext4Disable = []string{"metadata_csum", "metadata_csum_seed", "orphan_file", "64bit"}
+	case !rel.AtLeast(4, 4, 0):
+		// Linux 3.18..4.3 lacks metadata_csum_seed (4.4+) and orphan_file (5.16+).
+		ext4Disable = []string{"metadata_csum_seed", "orphan_file"}
+	case !rel.AtLeast(5, 16, 0):
+		// Linux 4.4..5.15 lacks ext4 orphan_file enabled by modern e2fsprogs 1.47+.
 		ext4Disable = []string{"orphan_file"}
 	}
 
