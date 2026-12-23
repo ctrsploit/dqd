@@ -124,7 +124,60 @@ run_ctr_coordination() {
 # ---------------------------------------------------------------------------
 # vm/dqd/push for both envs, one at a time (bound runner disk usage)
 # ---------------------------------------------------------------------------
+read_env_in() {
+    local file="$1"
+    local key="$2"
+    [[ -f "${file}" ]] || return 0
+    sed -n "s/^${key}=//p" "${file}" | head -n1 | tr -d '"' | tr -d '\r'
+}
+
+cleanup_v2_env_images() {
+    local env="$1"
+    local image version
+    image="$(read_env_in "${env}/.env" IMAGE)"
+    version="$(read_env_in "${env}/.env" VERSION)"
+    if [[ -n "${image}" && -n "${version}" ]]; then
+        docker image rm -f \
+            "${REGISTRY}/${NAMESPACE}/${image}:ctr_${version}" \
+            "${REGISTRY}/${NAMESPACE}/${image}:${version}" \
+            "${REGISTRY}/${NAMESPACE}/${image}:latest" >/dev/null 2>&1 || true
+    fi
+}
+
+cleanup_cluster_buildx() {
+    local env bname
+    for env in "${MASTER}" "${WORKER}"; do
+        bname="$(read_env_in "${env}/.env" BUILDER_NAME)"
+        if [[ -n "${bname}" ]]; then
+            docker buildx rm -f "${bname}" >/dev/null 2>&1 || true
+        fi
+    done
+}
+
 run_vm_dqd_phase() {
+    local master_builder worker_builder
+    master_builder="$(read_env_in "${MASTER}/.env" BUILDER)"
+    worker_builder="$(read_env_in "${WORKER}/.env" BUILDER)"
+
+    if [[ "${master_builder}" == "v2" && "${worker_builder}" == "v2" ]]; then
+        log "v2 cluster detected: pruning buildx cache and preserving master .v2-bundle for worker shared data reuse"
+        cleanup_cluster_buildx
+        trap 'make post-clean ENV="${MASTER}" >/dev/null 2>&1 || true' EXIT
+
+        log "building v2 vm/dqd/push for ${MASTER}"
+        make ci ENV="${MASTER}" CI_MAKE_TARGETS="clean vm dqd push"
+        rm -rf "${MASTER}/.v2-oci" "${MASTER}/.v2-work"
+        cleanup_v2_env_images "${MASTER}"
+
+        log "building v2 vm/dqd/push for ${WORKER} (reusing ${MASTER}/.v2-bundle)"
+        make ci ENV="${WORKER}" CI_MAKE_TARGETS="clean vm dqd push post-clean"
+        cleanup_v2_env_images "${WORKER}"
+
+        make post-clean ENV="${MASTER}"
+        trap - EXIT
+        return
+    fi
+
     for env in "${MASTER}" "${WORKER}"; do
         log "building vm/dqd for ${env}"
         make ci ENV="${env}" CI_MAKE_TARGETS="clean vm dqd push post-clean"

@@ -146,18 +146,20 @@ resolve_registry_auth_args() {
 }
 
 cmd_vm() {
-    local image version ctr_ref
+    local image version ctr_version ctr_ref
     image="${IMAGE:-$(read_env_key "${ENV_FILE}" IMAGE)}"
     version="${VERSION:-$(read_env_key "${ENV_FILE}" VERSION)}"
+    ctr_version="${V2_CTR_VERSION:-$(read_env_key "${ENV_FILE}" V2_CTR_VERSION)}"
     if [[ -z "${image}" || -z "${version}" ]]; then
         echo "v2_build.sh: IMAGE and VERSION are required in ${ENV_FILE}" >&2
         exit 1
     fi
-    ctr_ref="${REGISTRY}/${NAMESPACE}/${image}:ctr_${version}"
+    ctr_ref="${REGISTRY}/${NAMESPACE}/${image}:ctr_${ctr_version:-${version}}"
 
-    local parent_env shared_data_env layer_id storage_mode fmt data_mounts seeded_size_mb hostname ssh_pubkey_file kernel_bundle rw_size_mb
+    local parent_env shared_data_env kernel_env layer_id storage_mode fmt data_mounts seeded_size_mb hostname ssh_pubkey_file kernel_bundle rw_size_mb
     parent_env="${V2_PARENT_ENV:-$(read_env_key "${ENV_FILE}" V2_PARENT_ENV)}"
     shared_data_env="${V2_SHARED_DATA_ENV:-$(read_env_key "${ENV_FILE}" V2_SHARED_DATA_ENV)}"
+    kernel_env="${V2_KERNEL_ENV:-$(read_env_key "${ENV_FILE}" V2_KERNEL_ENV)}"
     layer_id="${V2_LAYER_ID:-$(read_env_key "${ENV_FILE}" V2_LAYER_ID)}"
     storage_mode="${V2_STORAGE_MODE:-$(read_env_key "${ENV_FILE}" V2_STORAGE_MODE)}"
     fmt="${V2_FORMAT:-$(read_env_key "${ENV_FILE}" V2_FORMAT)}"
@@ -198,14 +200,15 @@ cmd_vm() {
     if [[ -n "${parent_env}" ]]; then
         local parent_abs
         parent_abs="$(cd "${parent_env}" && pwd)"
-        local p_image p_version p_ctr_ref p_dqd_ref
+        local p_image p_version p_ctr_version p_ctr_ref p_dqd_ref
         p_image="$(read_env_key "${parent_abs}/.env" IMAGE)"
         p_version="$(read_env_key "${parent_abs}/.env" VERSION)"
+        p_ctr_version="$(read_env_key "${parent_abs}/.env" V2_CTR_VERSION)"
         if [[ -z "${p_image}" || -z "${p_version}" ]]; then
             echo "v2_build.sh: parent ${parent_env}/.env missing IMAGE or VERSION" >&2
             exit 1
         fi
-        p_ctr_ref="${REGISTRY}/${NAMESPACE}/${p_image}:ctr_${p_version}"
+        p_ctr_ref="${REGISTRY}/${NAMESPACE}/${p_image}:ctr_${p_ctr_version:-${p_version}}"
         p_dqd_ref="${REGISTRY}/${NAMESPACE}/${p_image}:${p_version}"
 
         local parent_oci_dir="${work_dir}/parent-ctr-oci"
@@ -229,6 +232,7 @@ cmd_vm() {
                 exit 1
             fi
             docker rm -f "${cid}" >/dev/null
+            chmod -R a+rX "${parent_bundle_dir}"
         fi
 
         if [[ -z "${layer_id}" ]]; then
@@ -287,9 +291,51 @@ cmd_vm() {
                 exit 1
             fi
             docker rm -f "${sdcid}" >/dev/null
+            chmod -R a+rX "${sd_bundle_dir}"
         fi
         docker_mounts+=(-v "${sd_bundle_dir}:/shared-data-bundle:ro")
         build_args+=(--shared-data-bundle /shared-data-bundle)
+    fi
+
+    if [[ -z "${kernel_bundle}" && -n "${kernel_env}" ]]; then
+        local k_abs k_meta
+        k_abs="$(cd "${kernel_env}" && pwd)"
+        if [[ -d "${k_abs}/.v2-bundle/kernel" ]]; then
+            k_meta="$(find "${k_abs}/.v2-bundle/kernel" -maxdepth 2 -name kernel-meta.json | head -n1 || true)"
+            if [[ -n "${k_meta}" ]]; then
+                kernel_bundle="$(dirname "${k_meta}")"
+                echo "[v2] reusing local kernel bundle ${kernel_bundle}"
+            fi
+        fi
+        if [[ -z "${kernel_bundle}" ]]; then
+            local k_image k_version k_dqd_ref k_root kcid
+            k_image="$(read_env_key "${k_abs}/.env" IMAGE)"
+            k_version="$(read_env_key "${k_abs}/.env" VERSION)"
+            if [[ -z "${k_image}" || -z "${k_version}" ]]; then
+                echo "v2_build.sh: kernel env ${kernel_env}/.env missing IMAGE or VERSION" >&2
+                exit 1
+            fi
+            k_dqd_ref="${REGISTRY}/${NAMESPACE}/${k_image}:${k_version}"
+            k_root="${work_dir}/kernel-env-root"
+            mkdir -p "${k_root}"
+            echo "[v2] extracting kernel bundle from ${k_dqd_ref}"
+            if ! docker image inspect "${k_dqd_ref}" >/dev/null 2>&1; then
+                docker pull "${k_dqd_ref}"
+            fi
+            kcid="$(docker create "${k_dqd_ref}")"
+            if ! docker cp "${kcid}:/dqd/kernel/." "${k_root}/"; then
+                docker rm -f "${kcid}" >/dev/null 2>&1 || true
+                exit 1
+            fi
+            docker rm -f "${kcid}" >/dev/null
+            chmod -R a+rX "${k_root}"
+            k_meta="$(find "${k_root}" -maxdepth 2 -name kernel-meta.json | head -n1 || true)"
+            if [[ -z "${k_meta}" ]]; then
+                echo "v2_build.sh: no kernel-meta.json found in ${k_dqd_ref}:/dqd/kernel" >&2
+                exit 1
+            fi
+            kernel_bundle="$(dirname "${k_meta}")"
+        fi
     fi
 
     build_args+=(--layer-id "${layer_id}")
@@ -413,8 +459,9 @@ cmd_push_dqd() {
     dqd_version="${REGISTRY}/${NAMESPACE}/${image}:${version}"
     dqd_latest="${REGISTRY}/${NAMESPACE}/${image}:latest"
     parent_env="${V2_PARENT_ENV:-$(read_env_key "${ENV_FILE}" V2_PARENT_ENV)}"
-    local shared_data_env
+    local shared_data_env kernel_env
     shared_data_env="${V2_SHARED_DATA_ENV:-$(read_env_key "${ENV_FILE}" V2_SHARED_DATA_ENV)}"
+    kernel_env="${V2_KERNEL_ENV:-$(read_env_key "${ENV_FILE}" V2_KERNEL_ENV)}"
 
     local out_oci="${ENV_ABS}/.v2-oci"
     if [[ ! -f "${out_oci}/index.json" ]]; then
@@ -433,6 +480,14 @@ cmd_push_dqd() {
         rt_repo="${rt_repo%:*}"
         if [[ -n "${rt_repo}" ]]; then
             mount_flags+=(--mount-from "${rt_repo}")
+        fi
+    fi
+    if [[ -n "${kernel_env}" ]]; then
+        local k_abs k_image
+        k_abs="$(cd "${kernel_env}" && pwd)"
+        k_image="$(read_env_key "${k_abs}/.env" IMAGE)"
+        if [[ -n "${k_image}" ]]; then
+            mount_flags=(--mount-from "${NAMESPACE}/${k_image}" "${mount_flags[@]}")
         fi
     fi
     if [[ -n "${shared_data_env}" ]]; then
