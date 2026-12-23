@@ -55,3 +55,31 @@ func TestParseDataMountSpec(t *testing.T) {
 		t.Fatalf("unexpected seeded spec: %+v", seeded)
 	}
 }
+
+func TestCollectLayerModuleDirsMergedUsrDelta(t *testing.T) {
+	kver := "6.8.0-163-generic"
+	layer0 := t.TempDir()
+	layer1 := t.TempDir()
+
+	// layer0: merged-usr base with /lib -> usr/lib and /usr/lib/modules/<kver>.
+	if err := os.MkdirAll(filepath.Join(layer0, "usr", "lib", "modules", kver), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("usr/lib", filepath.Join(layer0, "lib")); err != nil {
+		t.Fatal(err)
+	}
+
+	// layer1: delta layer WITHOUT /lib symlink, containing third-party modules under usr/lib/modules/<kver>.
+	if err := os.MkdirAll(filepath.Join(layer1, "usr", "lib", "modules", kver, "updates"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	got := collectLayerModuleDirs([]string{layer0, layer1}, kver)
+	want := []string{
+		filepath.Join(layer1, "usr", "lib", "modules", kver),
+		filepath.Join(layer0, "usr", "lib", "modules", kver),
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("collectLayerModuleDirs = %v, want %v", got, want)
+	}
+}

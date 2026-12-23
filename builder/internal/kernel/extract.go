@@ -80,6 +80,15 @@ func ParseKernelRelease(version string) (spec.KernelRelease, error) {
 	return spec.KernelRelease{Major: maj, Minor: min, Patch: pat}, nil
 }
 
+// ExtractOptions configures standalone or tree-based Kernel Bundle extraction.
+type ExtractOptions struct {
+	PreferredFormat      spec.DiskFormat
+	VersionOverride      string // optional explicit kernel version override
+	VmlinuxPath          string // optional host path to vmlinux debug ELF
+	ConfigPath           string // optional host path to kernel .config
+	IncludeDebugFromTree bool   // auto-extract debug/vmlinux if present in VFS tree (e.g. dbgsym .ddeb)
+}
+
 // ExtractFromTree extracts a standalone Kernel Bundle (vmlinuz, boot-modules.cpio.gz,
 // modules.img, kernel-meta.json) from a merged VFS tree without chroot or root.
 func ExtractFromTree(
@@ -91,9 +100,28 @@ func ExtractFromTree(
 	tempDir string,
 	preferredFmt spec.DiskFormat,
 ) (*ExtractResult, error) {
+	return ExtractFromTreeWithOptions(ctx, tree, layers, arch, outBundleDir, tempDir, ExtractOptions{
+		PreferredFormat: preferredFmt,
+	})
+}
+
+// ExtractFromTreeWithOptions extracts a standalone Kernel Bundle from a merged
+// VFS tree with optional debug asset (vmlinux/.config) packaging.
+func ExtractFromTreeWithOptions(
+	ctx context.Context,
+	tree *fsstream.Tree,
+	layers []fsstream.LayerOpener,
+	arch spec.Arch,
+	outBundleDir string,
+	tempDir string,
+	opts ExtractOptions,
+) (*ExtractResult, error) {
 	kver, modRoot, err := discoverKernelModules(tree)
 	if err != nil {
 		return nil, err
+	}
+	if opts.VersionOverride != "" {
+		kver = opts.VersionOverride
 	}
 	imgRelPath, err := discoverKernelImage(tree, kver, modRoot)
 	if err != nil {
@@ -120,6 +148,15 @@ func ExtractFromTree(
 		return nil, fmt.Errorf("read kernel metadata files: %w", err)
 	}
 
+	cfgData := metaFiles[cfgRelPath]
+	if opts.ConfigPath != "" {
+		b, err := os.ReadFile(opts.ConfigPath)
+		if err != nil {
+			return nil, fmt.Errorf("read config %s: %w", opts.ConfigPath, err)
+		}
+		cfgData = b
+	}
+
 	imgBytes, ok := metaFiles[imgRelPath]
 	if !ok || len(imgBytes) == 0 {
 		return nil, fmt.Errorf("kernel image %q is empty or missing", imgRelPath)
@@ -140,7 +177,7 @@ func ExtractFromTree(
 	depData := metaFiles[depRelPath]
 	builtinData := metaFiles[builtinRelPath]
 	if len(depData) == 0 {
-		// Unprivileged userspace depmod fallback when OCI image omitted modules.dep.
+		// Unprivileged userspace depmod fallback when OCI image or offline packages omitted modules.dep.
 		generated, genErr := generateModulesDep(ctx, tree, layers, modRoot, kver, tempDir)
 		if genErr != nil {
 			return nil, fmt.Errorf("modules.dep missing and depmod failed: %w", genErr)
@@ -153,10 +190,10 @@ func ExtractFromTree(
 
 	deps := parseModulesDep(depData)
 	builtins := parseModulesBuiltin(builtinData)
-	caps := inferCapabilities(rel, metaFiles[cfgRelPath], deps, builtins)
+	caps := inferCapabilities(rel, cfgData, deps, builtins)
 
 	// Select modules.img format compatible with both kernel capabilities and host tools.
-	modFmt, err := selectBlockFormat(caps.FS, preferredFmt)
+	modFmt, err := selectBlockFormat(caps.FS, opts.PreferredFormat)
 	if err != nil {
 		return nil, fmt.Errorf("select modules.img format: %w", err)
 	}
@@ -198,6 +235,44 @@ func ExtractFromTree(
 		return nil, fmt.Errorf("build modules.img: %w", err)
 	}
 
+	// Optional debug assets (vmlinux + .config), streamed directly to disk so
+	// large DWARF vmlinux binaries never bloat memory.
+	var dbgMeta *spec.KernelDebug
+	if opts.VmlinuxPath != "" {
+		vmlinuxSHA, err := copyFileToDebug(opts.VmlinuxPath, filepath.Join(outBundleDir, "debug", "vmlinux"))
+		if err != nil {
+			return nil, fmt.Errorf("install debug vmlinux: %w", err)
+		}
+		dbgMeta = &spec.KernelDebug{
+			Vmlinux:       "debug/vmlinux",
+			VmlinuxSHA256: vmlinuxSHA,
+		}
+	} else if opts.IncludeDebugFromTree {
+		if vmlinuxRel := discoverDebugVmlinux(tree, kver); vmlinuxRel != "" {
+			vmlinuxSHA, err := streamTreeFileToDisk(tree, layers, vmlinuxRel, filepath.Join(outBundleDir, "debug", "vmlinux"))
+			if err != nil {
+				return nil, fmt.Errorf("extract debug vmlinux %s: %w", vmlinuxRel, err)
+			}
+			dbgMeta = &spec.KernelDebug{
+				Vmlinux:       "debug/vmlinux",
+				VmlinuxSHA256: vmlinuxSHA,
+			}
+		}
+	}
+	if len(cfgData) > 0 && (dbgMeta != nil || opts.ConfigPath != "" || opts.IncludeDebugFromTree) {
+		cfgOut := filepath.Join(outBundleDir, "debug", "config")
+		if err := os.MkdirAll(filepath.Dir(cfgOut), 0o755); err != nil {
+			return nil, fmt.Errorf("mkdir debug dir: %w", err)
+		}
+		if err := os.WriteFile(cfgOut, cfgData, 0o644); err != nil {
+			return nil, fmt.Errorf("write debug config: %w", err)
+		}
+		if dbgMeta == nil {
+			dbgMeta = &spec.KernelDebug{}
+		}
+		dbgMeta.Config = "debug/config"
+	}
+
 	km := &spec.KernelMeta{
 		SchemaVersion: spec.CurrentSchemaVersion,
 		Arch:          arch,
@@ -214,6 +289,7 @@ func ExtractFromTree(
 		},
 		Capabilities:    caps,
 		CmdlineDefaults: []string{"net.ifnames=0"},
+		Debug:           dbgMeta,
 	}
 
 	metaBytes, err := spec.MarshalKernelMeta(km)
@@ -587,7 +663,8 @@ func inferCapabilities(rel spec.KernelRelease, cfgData []byte, deps map[string][
 	var ext4Disable []string
 	if !rel.AtLeast(3, 18, 0) {
 		ext4Disable = []string{"has_journal", "metadata_csum", "orphan_file", "64bit"}
-	} else if !rel.AtLeast(5, 15, 0) {
+	} else if !rel.AtLeast(5, 16, 0) {
+		// Linux 5.15 and earlier lack full ext4 orphan_file support enabled by modern e2fsprogs.
 		ext4Disable = []string{"orphan_file"}
 	}
 
@@ -747,7 +824,13 @@ func generateModulesDep(ctx context.Context, tree *fsstream.Tree, layers []fsstr
 	}
 
 	generated := make(map[string][]byte)
-	for _, name := range []string{"modules.dep", "modules.dep.bin", "modules.alias", "modules.alias.bin", "modules.symbols", "modules.symbols.bin", "modules.softdep", "modules.devname"} {
+	for _, name := range []string{
+		"modules.dep", "modules.dep.bin",
+		"modules.alias", "modules.alias.bin",
+		"modules.symbols", "modules.symbols.bin",
+		"modules.builtin.bin", "modules.builtin.alias.bin",
+		"modules.softdep", "modules.devname",
+	} {
 		data, err := os.ReadFile(filepath.Join(targetModDir, name))
 		if err == nil {
 			generated[name] = data

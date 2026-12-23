@@ -18,7 +18,7 @@ PUSH_RETRY_DELAY ?= 10
 BUILDER ?= v1
 V2_ARCH ?= amd64
 DQD_BUILDER_IMAGE ?= dqd-builder:local
-DQD_V2_RUNTIME_IMAGE ?= $(REGISTRY)/$(NAMESPACE)/dqd:ctr_v2.0.0
+DQD_V2_RUNTIME_IMAGE ?= $(REGISTRY)/$(NAMESPACE)/dqd:ctr_v2.0.1
 
 # ------------------------------------------------------------------------------
 # Toolchain location

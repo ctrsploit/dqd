@@ -21,7 +21,7 @@ SIZE="${SIZE:-10G}"
 PUSH_RETRIES="${PUSH_RETRIES:-3}"
 PUSH_RETRY_DELAY="${PUSH_RETRY_DELAY:-10}"
 DQD_BUILDER_IMAGE="${DQD_BUILDER_IMAGE:-dqd-builder:local}"
-DQD_V2_RUNTIME_IMAGE="${DQD_V2_RUNTIME_IMAGE:-${REGISTRY}/${NAMESPACE}/dqd:ctr_v2.0.0}"
+DQD_V2_RUNTIME_IMAGE="${DQD_V2_RUNTIME_IMAGE:-${REGISTRY}/${NAMESPACE}/dqd:ctr_v2.0.1}"
 DQD_V2_PLAIN_HTTP="${DQD_V2_PLAIN_HTTP:-}"
 
 read_env_key() {
@@ -155,13 +155,14 @@ cmd_vm() {
     fi
     ctr_ref="${REGISTRY}/${NAMESPACE}/${image}:ctr_${version}"
 
-    local parent_env layer_id fmt data_mounts hostname ssh_pubkey_file rw_size_mb
+    local parent_env layer_id fmt data_mounts hostname ssh_pubkey_file kernel_bundle rw_size_mb
     parent_env="${V2_PARENT_ENV:-$(read_env_key "${ENV_FILE}" V2_PARENT_ENV)}"
     layer_id="${V2_LAYER_ID:-$(read_env_key "${ENV_FILE}" V2_LAYER_ID)}"
     fmt="${V2_FORMAT:-$(read_env_key "${ENV_FILE}" V2_FORMAT)}"
     data_mounts="${V2_DATA_MOUNTS:-$(read_env_key "${ENV_FILE}" V2_DATA_MOUNTS)}"
     hostname="${V2_HOSTNAME:-$(read_env_key "${ENV_FILE}" V2_HOSTNAME)}"
     ssh_pubkey_file="${V2_SSH_PUBKEY_FILE:-$(read_env_key "${ENV_FILE}" V2_SSH_PUBKEY_FILE)}"
+    kernel_bundle="${V2_KERNEL_BUNDLE:-$(read_env_key "${ENV_FILE}" V2_KERNEL_BUNDLE)}"
     rw_size_mb="$(parse_size_mb "${SIZE}")"
 
     local bundle_dir="${ENV_ABS}/.v2-bundle"
@@ -267,6 +268,12 @@ cmd_vm() {
         pub_abs="$(cd "$(dirname "${ssh_pubkey_file}")" && pwd)/$(basename "${ssh_pubkey_file}")"
         docker_mounts+=(-v "${pub_abs}:/in-ssh.pub:ro")
         build_args+=(--ssh-pubkey-file /in-ssh.pub)
+    fi
+    if [[ -n "${kernel_bundle}" ]]; then
+        local kb_abs
+        kb_abs="$(cd "${kernel_bundle}" && pwd)"
+        docker_mounts+=(-v "${kb_abs}:/in-kernel-bundle:ro")
+        build_args+=(--kernel-bundle /in-kernel-bundle)
     fi
     if [[ -n "${data_mounts}" ]]; then
         local dm

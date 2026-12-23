@@ -7,9 +7,12 @@
 package docker
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os/exec"
 	"strings"
 )
@@ -130,4 +133,102 @@ func PickServiceContainer(containers []Container) *Container {
 
 func firstName(names string) string {
 	return strings.SplitN(names, ",", 2)[0]
+}
+
+// StopContainer stops one container quickly (-t 2).
+func StopContainer(ctx context.Context, container string) error {
+	if out, err := exec.CommandContext(ctx, "docker", "stop", "-t", "2", container).CombinedOutput(); err != nil {
+		return fmt.Errorf("docker stop %s: %w (%s)", container, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// StartContainer starts one existing stopped container.
+func StartContainer(ctx context.Context, container string) error {
+	if out, err := exec.CommandContext(ctx, "docker", "start", container).CombinedOutput(); err != nil {
+		return fmt.Errorf("docker start %s: %w (%s)", container, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// CopyFrom copies a file or directory from a container into a host path via `docker cp`.
+func CopyFrom(ctx context.Context, container, srcPath, dstPath string) error {
+	if out, err := exec.CommandContext(ctx, "docker", "cp", container+":"+srcPath, dstPath).CombinedOutput(); err != nil {
+		return fmt.Errorf("docker cp %s:%s %s: %w (%s)", container, srcPath, dstPath, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// ReadFile reads a single file from a container via `docker cp <ctr>:<path> -`
+// without requiring any shell or helper binaries inside the container.
+func ReadFile(ctx context.Context, container, srcPath string) ([]byte, error) {
+	out, err := exec.CommandContext(ctx, "docker", "cp", container+":"+srcPath, "-").Output()
+	if err != nil {
+		return nil, fmt.Errorf("docker cp %s:%s -: %w", container, srcPath, err)
+	}
+	tr := tar.NewReader(bytes.NewReader(out))
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			return nil, fmt.Errorf("file %s not found in docker cp archive", srcPath)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if hdr.Typeflag == tar.TypeReg || hdr.Typeflag == tar.TypeRegA {
+			return io.ReadAll(tr)
+		}
+	}
+}
+
+// ImageID returns the local Docker image ID (sha256:...) for ref, or an error
+// if the image is not present in the local Docker daemon.
+func ImageID(ctx context.Context, ref string) (string, error) {
+	out, err := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", ref).Output()
+	if err != nil {
+		return "", fmt.Errorf("docker image inspect %s: %w", ref, err)
+	}
+	id := strings.TrimSpace(string(out))
+	if id == "" {
+		return "", fmt.Errorf("docker image inspect %s: empty image id", ref)
+	}
+	return id, nil
+}
+
+// PullImage pulls ref via `docker pull`, streaming output to stdout/stderr.
+func PullImage(ctx context.Context, ref string, stdout, stderr io.Writer) error {
+	cmd := exec.CommandContext(ctx, "docker", "pull", ref)
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("docker pull %s: %w", ref, err)
+	}
+	return nil
+}
+
+// CreateContainer creates a stopped container from ref (without starting it) so
+// files can be extracted via `docker cp`. Falls back to supplying a dummy Cmd
+// for FROM-scratch images that omit Cmd/Entrypoint.
+func CreateContainer(ctx context.Context, ref string) (string, error) {
+	out, err := exec.CommandContext(ctx, "docker", "create", ref).CombinedOutput()
+	if err != nil {
+		out2, err2 := exec.CommandContext(ctx, "docker", "create", ref, "/dqd-kernel").CombinedOutput()
+		if err2 != nil {
+			return "", fmt.Errorf("docker create %s: %w (%s)", ref, err, strings.TrimSpace(string(out)))
+		}
+		out = out2
+	}
+	id := strings.TrimSpace(string(out))
+	if id == "" {
+		return "", fmt.Errorf("docker create %s: empty container id", ref)
+	}
+	return id, nil
+}
+
+// RemoveContainer forcefully removes a container by ID or name.
+func RemoveContainer(ctx context.Context, container string) error {
+	if out, err := exec.CommandContext(ctx, "docker", "rm", "-f", container).CombinedOutput(); err != nil {
+		return fmt.Errorf("docker rm -f %s: %w (%s)", container, err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
