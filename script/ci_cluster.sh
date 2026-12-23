@@ -133,12 +133,13 @@ read_env_in() {
 
 cleanup_v2_env_images() {
     local env="$1"
-    local image version
+    local image version ctr_version
     image="$(read_env_in "${env}/.env" IMAGE)"
     version="$(read_env_in "${env}/.env" VERSION)"
+    ctr_version="$(read_env_in "${env}/.env" V2_CTR_VERSION)"
     if [[ -n "${image}" && -n "${version}" ]]; then
         docker image rm -f \
-            "${REGISTRY}/${NAMESPACE}/${image}:ctr_${version}" \
+            "${REGISTRY}/${NAMESPACE}/${image}:ctr_${ctr_version:-${version}}" \
             "${REGISTRY}/${NAMESPACE}/${image}:${version}" \
             "${REGISTRY}/${NAMESPACE}/${image}:latest" >/dev/null 2>&1 || true
     fi
@@ -162,7 +163,7 @@ run_vm_dqd_phase() {
     if [[ "${master_builder}" == "v2" && "${worker_builder}" == "v2" ]]; then
         log "v2 cluster detected: pruning buildx cache and preserving master .v2-bundle for worker shared data reuse"
         cleanup_cluster_buildx
-        trap 'make post-clean ENV="${MASTER}" >/dev/null 2>&1 || true' EXIT
+        trap 'make post-clean ENV="${MASTER}" >/dev/null 2>&1 || true; make post-clean ENV="${WORKER}" >/dev/null 2>&1 || true' EXIT
 
         log "building v2 vm/dqd/push for ${MASTER}"
         make ci ENV="${MASTER}" CI_MAKE_TARGETS="clean vm dqd push"

@@ -298,10 +298,17 @@ cmd_vm() {
     fi
 
     if [[ -z "${kernel_bundle}" && -n "${kernel_env}" ]]; then
-        local k_abs k_meta
+        local k_abs k_meta k_dir_rel
         k_abs="$(cd "${kernel_env}" && pwd)"
-        if [[ -d "${k_abs}/.v2-bundle/kernel" ]]; then
-            k_meta="$(find "${k_abs}/.v2-bundle/kernel" -maxdepth 2 -name kernel-meta.json | head -n1 || true)"
+        if [[ -f "${k_abs}/.v2-bundle/vm-manifest.json" ]] && command -v jq >/dev/null 2>&1; then
+            k_dir_rel="$(jq -r '.kernel.dir // empty' "${k_abs}/.v2-bundle/vm-manifest.json")"
+            if [[ -n "${k_dir_rel}" && -f "${k_abs}/.v2-bundle/${k_dir_rel}/kernel-meta.json" ]]; then
+                kernel_bundle="${k_abs}/.v2-bundle/${k_dir_rel}"
+                echo "[v2] reusing local kernel bundle ${kernel_bundle}"
+            fi
+        fi
+        if [[ -z "${kernel_bundle}" && -d "${k_abs}/.v2-bundle/kernel" ]]; then
+            k_meta="$(find "${k_abs}/.v2-bundle/kernel" -maxdepth 2 -name kernel-meta.json | sort | head -n1 || true)"
             if [[ -n "${k_meta}" ]]; then
                 kernel_bundle="$(dirname "${k_meta}")"
                 echo "[v2] reusing local kernel bundle ${kernel_bundle}"
@@ -329,7 +336,7 @@ cmd_vm() {
             fi
             docker rm -f "${kcid}" >/dev/null
             chmod -R a+rX "${k_root}"
-            k_meta="$(find "${k_root}" -maxdepth 2 -name kernel-meta.json | head -n1 || true)"
+            k_meta="$(find "${k_root}" -maxdepth 2 -name kernel-meta.json | sort | head -n1 || true)"
             if [[ -z "${k_meta}" ]]; then
                 echo "v2_build.sh: no kernel-meta.json found in ${k_dqd_ref}:/dqd/kernel" >&2
                 exit 1

@@ -1,5 +1,5 @@
 {
-  "commit": "2afbce7ca8195b93248219a379d720818e895359",
+  "commit": "5a12ca7d335437688b9e0bc66a1a7090bebf3a5b",
   "envs": [
     {
       "path": "bubblewrap/v0.13.1",
@@ -5302,7 +5302,7 @@
       "project": "base",
       "skip_ssh_config": true,
       "builder_version": 2,
-      "compose_hash": "sha256:a4279240ee7452cb96fa5a2c0f5e1e68dc30d212e4d208ab5a668d38364eea1c"
+      "compose_hash": "sha256:3a73a9d7bffd568fb7e78e8b2885bf7404a4082bbfe5b9e3839e2be54b14c37a"
     },
     {
       "path": "kubernetes/v1.34.0/containerd/v2.1.4/calico/default",
