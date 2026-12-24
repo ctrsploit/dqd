@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
@@ -23,7 +24,7 @@ func (a *App) psCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prefix := ""
 			if len(args) == 1 {
-				prefix = args[0]
+				prefix = strings.TrimRight(args[0], "/")
 			}
 			containers, err := docker.PS(ctx(), all)
 			if err != nil {

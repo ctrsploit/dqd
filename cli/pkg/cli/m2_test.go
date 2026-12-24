@@ -368,4 +368,8 @@ func TestPsShortFlagAndStopCommand(t *testing.T) {
 	if stop.Use != "stop <env>" {
 		t.Fatalf("stop.Use = %q, want %q", stop.Use, "stop <env>")
 	}
+	start := app.startCmd()
+	if start.Use != "start <env>" {
+		t.Fatalf("start.Use = %q, want %q", start.Use, "start <env>")
+	}
 }

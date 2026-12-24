@@ -143,8 +143,59 @@ func (a *App) upCmd() *cobra.Command {
 	return cmd
 }
 
+// startCmd starts existing stopped containers of an environment verbatim
+// without recreating them, preserving container-level overrides (--kernel,
+// --cmdline, --gdb) and writable disk state saved across `dqd stop`.
+func (a *App) startCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:               "start <env>",
+		Short:             "Start a stopped environment without recreating containers",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: a.envCompletion,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			res, err := a.Resolver.Resolve(args[0])
+			if err != nil {
+				return err
+			}
+			if !res.Env.HasCompose {
+				return fmt.Errorf("missing compose file: %s/docker-compose.yml", args[0])
+			}
+			c := ctx()
+			ctrs, err := findProjectContainers(c, res.Env.Project, true)
+			if err != nil {
+				return err
+			}
+			if len(ctrs) == 0 {
+				return fmt.Errorf("%s has no existing containers (project %q); create and start it with `%s up %s`",
+					args[0], res.Env.Project, a.Identity.Name, args[0])
+			}
+			if err := compose.Start(c, compose.Files{Dir: res.Dir}); err != nil {
+				return err
+			}
+			a.printf("started %s (project %s)\n", args[0], res.Env.Project)
+			if res.Env.SSHPort != "" {
+				a.printf("connect: %s ssh %s  (port %s)\n", a.Identity.Name, args[0], res.Env.SSHPort)
+			}
+			if stateDir, serr := dqdpaths.StateDir(res.Env.Project); serr == nil {
+				if st, lerr := loadRuntimeState(stateDir); lerr == nil && st.GDB {
+					if byProj, perr := docker.RunningByProject(c); perr == nil {
+						if running := byProj[res.Env.Project]; len(running) > 0 {
+							if ctr := docker.PickServiceContainer(running); ctr != nil {
+								if port, herr := docker.HostPort(c, ctr.Name, "1234"); herr == nil {
+									a.printf("gdb stub: 127.0.0.1:%s  (connect: %s gdb %s)\n", port, a.Identity.Name, args[0])
+								}
+							}
+						}
+					}
+				}
+			}
+			return nil
+		},
+	}
+}
+
 // stopCmd stops an environment's containers without removing them or deleting
-// writable disk state, so it can be resumed later via `dqd up` and remains
+// writable disk state, so it can be resumed later via `dqd start` and remains
 // visible in `dqd ps -a`.
 func (a *App) stopCmd() *cobra.Command {
 	return &cobra.Command{
@@ -164,7 +215,7 @@ func (a *App) stopCmd() *cobra.Command {
 				return err
 			}
 			a.printf("stopped %s (project %s)\n", args[0], res.Env.Project)
-			a.printf("resume: %s up %s  (destroy: %s down %s)\n", a.Identity.Name, args[0], a.Identity.Name, args[0])
+			a.printf("resume: %s start %s  (destroy: %s down %s)\n", a.Identity.Name, args[0], a.Identity.Name, args[0])
 			return nil
 		},
 	}
