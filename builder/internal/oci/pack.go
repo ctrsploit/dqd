@@ -77,8 +77,11 @@ type containerRuntimeConf struct {
 //   - Layer R: OS Base layer 00 (/dqd/layers/00-...)
 //   - Layer R+1: decoupled Kernel Bundle (/dqd/kernel/<kver>/{image,boot-modules,modules.img,kernel-meta.json})
 //   - Optional Kernel Debug layer: /dqd/kernel/<kver>/debug/...
+//   - Optional Data layer(s): one per seeded DataMount (/dqd/data/...) — packed
+//     before node-specific incremental rootfs layers so sibling cluster nodes
+//     (e.g. K8s master & worker) share a contiguous Docker chainID prefix across
+//     runtime + OS Base + Kernel + seeded data disks.
 //   - Incremental Rootfs layers 01..N-1: one deterministic OCI layer per delta (/dqd/layers/...)
-//   - Optional Data layer(s): one per seeded DataMount (/dqd/data/...)
 //   - Optional pinned Initramfs layer: /dqd/initramfs/...
 //   - Manifest layer (< 4KB): /dqd/vm-manifest.json
 func Pack(req PackRequest) (*PackResult, error) {
@@ -250,18 +253,9 @@ func Pack(req PackRequest) (*PackResult, error) {
 		}
 	}
 
-	// 4. Pack remaining incremental logical rootfs layers (01-runtime, 02-delta, ...).
-	for _, rl := range m.RootfsLayers[1:] {
-		diskPath := filepath.Join(req.BundleDir, filepath.FromSlash(rl.Path))
-		archivePath := path.Join("dqd", rl.Path)
-		if err := addDeterministicLayer("rootfs:"+rl.ID, []layerFileSpec{
-			{ArchivePath: archivePath, DiskPath: diskPath},
-		}); err != nil {
-			return nil, err
-		}
-	}
-
-	// 5. Pack seeded data disk layers (if any).
+	// 4. Pack seeded data disk layers (if any) before node-specific incremental
+	//    rootfs layers so sibling cluster nodes (e.g. K8s master/worker) keep an
+	//    identical chainID prefix through runtime + 00-base + kernel + data.
 	for _, dm := range m.DataMounts {
 		if dm.Mode != spec.DataMountSeeded {
 			continue
@@ -269,6 +263,17 @@ func Pack(req PackRequest) (*PackResult, error) {
 		diskPath := filepath.Join(req.BundleDir, filepath.FromSlash(dm.BaseImage))
 		archivePath := path.Join("dqd", dm.BaseImage)
 		if err := addDeterministicLayer("data:"+dm.ID, []layerFileSpec{
+			{ArchivePath: archivePath, DiskPath: diskPath},
+		}); err != nil {
+			return nil, err
+		}
+	}
+
+	// 5. Pack remaining incremental logical rootfs layers (01-runtime, 02-delta, ...).
+	for _, rl := range m.RootfsLayers[1:] {
+		diskPath := filepath.Join(req.BundleDir, filepath.FromSlash(rl.Path))
+		archivePath := path.Join("dqd", rl.Path)
+		if err := addDeterministicLayer("rootfs:"+rl.ID, []layerFileSpec{
 			{ArchivePath: archivePath, DiskPath: diskPath},
 		}); err != nil {
 			return nil, err

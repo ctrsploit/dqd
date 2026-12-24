@@ -1,5 +1,5 @@
 {
-  "commit": "5a12ca7d335437688b9e0bc66a1a7090bebf3a5b",
+  "commit": "e5fa10ad5b7676d3c7adf7ff622021c275568817",
   "envs": [
     {
       "path": "bubblewrap/v0.13.1",
@@ -5360,14 +5360,15 @@
         "kubernetes/v1.34.0/containerd/v2.1.4/cluster/worker"
       ],
       "skip_ssh_config": true,
-      "compose_hash": "sha256:ea49762d43b6674fdde6342ecc37810a7d454b512601c53579f4a3103a2dcaeb"
+      "builder_version": 2,
+      "compose_hash": "sha256:95d9c50873c051909fa433eb8cce8b58780107e97e6d60afb3b5d79b89a7a035"
     },
     {
       "path": "kubernetes/v1.34.0/containerd/v2.1.4/cluster/master",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.34.0-master:v0.1.2",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.34.0-master:v0.1.3",
       "env_image": "kubernetes-v1.34.0-master",
-      "env_version": "v0.1.2",
+      "env_version": "v0.1.3",
       "ports": [
         "13404:22",
         "13405:6443"
@@ -5381,14 +5382,15 @@
         "master"
       ],
       "cluster": "kubernetes/v1.34.0/containerd/v2.1.4/cluster",
-      "compose_hash": "sha256:83db5848ec14b3e670391dbbb25e1c5c6d3e104f37e5f9a4c69a1a4fbf644f33"
+      "builder_version": 2,
+      "compose_hash": "sha256:d7f5b61ad25477ad829348691f3c3fbbf9b33c3f6d215fc1424a54c95ff141fb"
     },
     {
       "path": "kubernetes/v1.34.0/containerd/v2.1.4/cluster/worker",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.34.0-worker:v0.1.2",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.34.0-worker:v0.1.3",
       "env_image": "kubernetes-v1.34.0-worker",
-      "env_version": "v0.1.2",
+      "env_version": "v0.1.3",
       "ports": [
         "13406:22",
         "13407:6443"
@@ -5402,7 +5404,8 @@
         "worker"
       ],
       "cluster": "kubernetes/v1.34.0/containerd/v2.1.4/cluster",
-      "compose_hash": "sha256:a59f41e059002f11f0f8cea7500bc21bfd335148610782b84eb7fab67f8afdf2"
+      "builder_version": 2,
+      "compose_hash": "sha256:b283d9fab88c2a548b268f4a922f6ee9c085ec947e83519575202201c3965e43"
     },
     {
       "path": "kubernetes/v1.34.0/containerd/v2.1.4/init",
