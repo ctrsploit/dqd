@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
+	"github.com/ctrsploit/dqd/cli/pkg/compose"
 	"github.com/ctrsploit/dqd/cli/pkg/docker"
 	"github.com/ctrsploit/dqd/cli/pkg/dqdpaths"
 )
@@ -32,7 +33,6 @@ type v2UpOverrides struct {
 	Cmdline   string
 	EnableGDB bool
 	GDBWait   bool
-	ResetRW   bool
 }
 
 type runtimeState struct {
@@ -72,17 +72,9 @@ func resolveKernelSource(c context.Context, raw string, progressOut io.Writer) (
 	}
 
 	if isLocalKernelSpec(raw) {
-		p := raw
-		if p == "~" || strings.HasPrefix(p, "~/") {
-			home, herr := os.UserHomeDir()
-			if herr != nil {
-				return "", "", fmt.Errorf("expand home dir for --kernel %q: %w", raw, herr)
-			}
-			if p == "~" {
-				p = home
-			} else {
-				p = filepath.Join(home, p[2:])
-			}
+		p, herr := expandTilde(raw)
+		if herr != nil {
+			return "", "", fmt.Errorf("--kernel: %w", herr)
 		}
 		abs, aerr := filepath.Abs(p)
 		if aerr != nil {
@@ -92,6 +84,16 @@ func resolveKernelSource(c context.Context, raw string, progressOut io.Writer) (
 			return "", "", fmt.Errorf("--kernel directory %q missing kernel-meta.json: %w", abs, serr)
 		}
 		return abs, "", nil
+	}
+
+	// Named/cached Kernel Bundle short name under $DQD_CACHE/kernels/<raw>/.
+	if snapshotNameRE.MatchString(raw) {
+		if cacheRoot, cerr := dqdpaths.KernelCacheDir(); cerr == nil {
+			cand := filepath.Join(cacheRoot, raw)
+			if _, serr := os.Stat(filepath.Join(cand, "kernel-meta.json")); serr == nil {
+				return cand, "", nil
+			}
+		}
 	}
 
 	// OCI image ref path: check local daemon first, pull on miss.
@@ -223,9 +225,6 @@ func writeV2ComposeOverride(outPath string, opts v2UpOverrides) error {
 		}
 		if opts.Cmdline != "" {
 			env = append(env, "DQD_APPEND_CMDLINE="+opts.Cmdline)
-		}
-		if opts.ResetRW {
-			env = append(env, "DQD_RESET=1")
 		}
 
 		ports := []string{"127.0.0.1::2222"}
@@ -507,68 +506,6 @@ func findProjectContainers(c context.Context, project string, all bool) ([]docke
 	return matches, nil
 }
 
-func findProjectContainer(c context.Context, project string, all bool) (*docker.Container, error) {
-	matches, err := findProjectContainers(c, project, all)
-	if err != nil || len(matches) == 0 {
-		return nil, err
-	}
-	return docker.PickServiceContainer(matches), nil
-}
-
-// resetCmd wipes the v2 writable disk (sub-second reset) while keeping read-only
-// rootfs layers untouched, then restarts the container unless --no-start is set.
-func (a *App) resetCmd() *cobra.Command {
-	var noStart bool
-	cmd := &cobra.Command{
-		Use:               "reset <env>",
-		Short:             "Reset a v2 environment's writable disk to clean state",
-		Args:              cobra.ExactArgs(1),
-		ValidArgsFunction: a.envCompletion,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			res, err := a.Resolver.Resolve(args[0])
-			if err != nil {
-				return err
-			}
-			stateDir, err := dqdpaths.StateDir(res.Env.Project)
-			if err != nil {
-				return err
-			}
-			c := ctx()
-			ctrs, err := findProjectContainers(c, res.Env.Project, true)
-			if err != nil {
-				return err
-			}
-			for _, ctr := range ctrs {
-				if ctr.State == "running" {
-					if err := docker.StopContainer(c, ctr.Name); err != nil {
-						return err
-					}
-				}
-			}
-
-			t0 := time.Now()
-			removed, err := wipeStateDisks(stateDir)
-			if err != nil {
-				return err
-			}
-			dur := time.Since(t0)
-			a.printf("reset %s writable disk in %s (removed %d file(s))\n", args[0], dur.Round(time.Millisecond), removed)
-
-			if len(ctrs) > 0 && !noStart {
-				for _, ctr := range ctrs {
-					if err := docker.StartContainer(c, ctr.Name); err != nil {
-						return err
-					}
-					a.printf("restarted %s (%s)\n", args[0], ctr.Name)
-				}
-			}
-			return nil
-		},
-	}
-	cmd.Flags().BoolVar(&noStart, "no-start", false, "leave the container stopped after wiping the writable disk")
-	return cmd
-}
-
 // snapshotCmd manages named snapshots of a v2 environment's writable disks.
 func (a *App) snapshotCmd() *cobra.Command {
 	parent := &cobra.Command{
@@ -576,21 +513,25 @@ func (a *App) snapshotCmd() *cobra.Command {
 		Short: "Save, restore, list, or remove v2 writable disk snapshots",
 	}
 
-	var noRestart bool
+	var (
+		noStart   bool
+		noRestart bool
+	)
 	saveCmd := &cobra.Command{
 		Use:               "save <env> <name>",
 		Short:             "Save a snapshot of the environment's writable disk",
 		Args:              cobra.ExactArgs(2),
 		ValidArgsFunction: a.envCompletion,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			envName, snapName := args[0], args[1]
+			envArg, snapName := cleanEnvArg(args[0]), args[1]
 			if !snapshotNameRE.MatchString(snapName) {
 				return fmt.Errorf("invalid snapshot name %q (use [a-zA-Z0-9._-])", snapName)
 			}
-			res, err := a.Resolver.Resolve(envName)
+			res, err := a.Resolver.Resolve(envArg)
 			if err != nil {
 				return err
 			}
+			envName := displayEnvName(envArg, res.Env)
 			stateDir, err := dqdpaths.StateDir(res.Env.Project)
 			if err != nil {
 				return err
@@ -617,33 +558,45 @@ func (a *App) snapshotCmd() *cobra.Command {
 			}
 			a.printf("saved snapshot %q for %s in %s (%d disk(s))\n", snapName, envName, time.Since(t0).Round(time.Millisecond), count)
 
-			if !noRestart {
-				for _, ctr := range stopped {
-					if err := docker.StartContainer(c, ctr.Name); err != nil {
+			if !noStart && !noRestart && len(stopped) > 0 {
+				if len(res.Env.Services) > 1 {
+					if err := compose.Start(c, compose.Files{Dir: res.Dir}); err != nil {
 						return err
 					}
+				} else {
+					for _, ctr := range stopped {
+						if err := docker.StartContainer(c, ctr.Name); err != nil {
+							return err
+						}
+					}
+				}
+				if st, lerr := loadRuntimeState(stateDir); lerr == nil && st.GDB {
+					a.printGDBHint(envName, res.Env.Project)
 				}
 			}
 			return nil
 		},
 	}
-	saveCmd.Flags().BoolVar(&noRestart, "no-restart", false, "do not restart the VM after saving the snapshot")
+	saveCmd.Flags().BoolVar(&noStart, "no-start", false, "leave the container stopped after saving the snapshot")
+	saveCmd.Flags().BoolVar(&noRestart, "no-restart", false, "deprecated alias for --no-start")
+	_ = saveCmd.Flags().MarkHidden("no-restart")
 
-	var noStart bool
+	var restoreNoStart bool
 	restoreCmd := &cobra.Command{
 		Use:               "restore <env> <name>",
 		Short:             "Restore a saved writable disk snapshot",
 		Args:              cobra.ExactArgs(2),
-		ValidArgsFunction: a.envCompletion,
+		ValidArgsFunction: a.snapshotArgsCompletion,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			envName, snapName := args[0], args[1]
+			envArg, snapName := cleanEnvArg(args[0]), args[1]
 			if !snapshotNameRE.MatchString(snapName) {
 				return fmt.Errorf("invalid snapshot name %q", snapName)
 			}
-			res, err := a.Resolver.Resolve(envName)
+			res, err := a.Resolver.Resolve(envArg)
 			if err != nil {
 				return err
 			}
+			envName := displayEnvName(envArg, res.Env)
 			stateDir, err := dqdpaths.StateDir(res.Env.Project)
 			if err != nil {
 				return err
@@ -668,26 +621,38 @@ func (a *App) snapshotCmd() *cobra.Command {
 			}
 			a.printf("restored snapshot %q for %s in %s (%d disk(s))\n", snapName, envName, time.Since(t0).Round(time.Millisecond), count)
 
-			if !noStart {
-				for _, ctr := range ctrs {
-					if err := docker.StartContainer(c, ctr.Name); err != nil {
+			if !restoreNoStart && len(ctrs) > 0 {
+				if len(res.Env.Services) > 1 {
+					if err := compose.Start(c, compose.Files{Dir: res.Dir}); err != nil {
 						return err
 					}
-					a.printf("restarted %s (%s)\n", envName, ctr.Name)
+					a.printf("restarted %s (project %s)\n", envName, res.Env.Project)
+				} else {
+					for _, ctr := range ctrs {
+						if err := docker.StartContainer(c, ctr.Name); err != nil {
+							return err
+						}
+						a.printf("restarted %s (%s)\n", envName, ctr.Name)
+					}
+				}
+				if st, lerr := loadRuntimeState(stateDir); lerr == nil && st.GDB {
+					a.printGDBHint(envName, res.Env.Project)
 				}
 			}
 			return nil
 		},
 	}
-	restoreCmd.Flags().BoolVar(&noStart, "no-start", false, "leave the container stopped after restoring the snapshot")
+	restoreCmd.Flags().BoolVar(&restoreNoStart, "no-start", false, "leave the container stopped after restoring the snapshot")
 
+	var listJSON bool
 	listCmd := &cobra.Command{
 		Use:               "list <env>",
+		Aliases:           []string{"ls"},
 		Short:             "List saved snapshots for an environment",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: a.envCompletion,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			res, err := a.Resolver.Resolve(args[0])
+			res, err := a.Resolver.Resolve(cleanEnvArg(args[0]))
 			if err != nil {
 				return err
 			}
@@ -699,27 +664,36 @@ func (a *App) snapshotCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if listJSON {
+				if snaps == nil {
+					snaps = []string{}
+				}
+				return writeJSON(a.Stdout, snaps)
+			}
 			for _, s := range snaps {
 				a.printf("%s\n", s)
 			}
 			return nil
 		},
 	}
+	listCmd.Flags().BoolVar(&listJSON, "json", false, "output snapshot names as JSON")
 
 	rmCmd := &cobra.Command{
 		Use:               "rm <env> <name>",
+		Aliases:           []string{"remove"},
 		Short:             "Delete a saved snapshot",
 		Args:              cobra.ExactArgs(2),
-		ValidArgsFunction: a.envCompletion,
+		ValidArgsFunction: a.snapshotArgsCompletion,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			envName, snapName := args[0], args[1]
+			envArg, snapName := cleanEnvArg(args[0]), args[1]
 			if !snapshotNameRE.MatchString(snapName) {
 				return fmt.Errorf("invalid snapshot name %q", snapName)
 			}
-			res, err := a.Resolver.Resolve(envName)
+			res, err := a.Resolver.Resolve(envArg)
 			if err != nil {
 				return err
 			}
+			envName := displayEnvName(envArg, res.Env)
 			stateDir, err := dqdpaths.StateDir(res.Env.Project)
 			if err != nil {
 				return err
@@ -746,7 +720,7 @@ func saveDiskSnapshot(stateDir, snapName string) (int, error) {
 		return 0, fmt.Errorf("read state dir %s: %w", stateDir, err)
 	}
 	if len(disks) == 0 {
-		return 0, fmt.Errorf("no writable disk files found in %s (boot the environment with 'dqd up' first)", stateDir)
+		return 0, fmt.Errorf("no writable disk files found in %s (boot the environment with `up` first)", stateDir)
 	}
 	snapDir := filepath.Join(stateDir, "snapshots", snapName)
 	if err := os.RemoveAll(snapDir); err != nil {
@@ -822,26 +796,43 @@ func (a *App) gdbCmd() *cobra.Command {
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: a.envCompletion,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			res, err := a.Resolver.Resolve(args[0])
+			envArg := cleanEnvArg(args[0])
+			res, err := a.Resolver.Resolve(envArg)
 			if err != nil {
 				return err
 			}
+			envName := displayEnvName(envArg, res.Env)
 			c := ctx()
-			ctr, err := findProjectContainer(c, res.Env.Project, false)
+			byProject, err := docker.RunningByProject(c)
 			if err != nil {
 				return err
 			}
+			ctr, clusterPath := a.pickContainer(byProject, res.Env)
 			if ctr == nil {
-				return fmt.Errorf("%s is not running (start with '%s up --gdb %s')", args[0], a.Identity.Name, args[0])
+				startTarget := envName
+				if clusterPath != "" {
+					startTarget = clusterPath
+				}
+				return fmt.Errorf("%s is not running (start with `%s up --gdb %s`)", envName, a.Identity.Name, startTarget)
 			}
 			port, err := docker.HostPort(c, ctr.Name, "1234")
 			if err != nil {
-				return fmt.Errorf("%s has no published GDB port 1234 (start with '%s up --gdb %s')", args[0], a.Identity.Name, args[0])
+				startTarget := envName
+				if clusterPath != "" {
+					startTarget = clusterPath
+				}
+				return fmt.Errorf("%s has no published GDB port 1234 (start with `%s up --gdb %s`)", envName, a.Identity.Name, startTarget)
 			}
 
 			resolvedVmlinux := vmlinuxPath
 			if resolvedVmlinux == "" {
-				stateDir, _ := dqdpaths.StateDir(res.Env.Project)
+				stateProject := res.Env.Project
+				if clusterPath != "" {
+					if cres, cerr := a.Resolver.Resolve(clusterPath); cerr == nil && cres.Env != nil {
+						stateProject = cres.Env.Project
+					}
+				}
+				stateDir, _ := dqdpaths.StateDir(stateProject)
 				resolvedVmlinux, err = resolveHostVmlinux(c, ctr.Name, stateDir)
 				if err != nil {
 					a.eprintf("# warning: could not resolve vmlinux automatically: %v\n", err)
@@ -901,6 +892,7 @@ func resolveHostVmlinux(c context.Context, container, stateDir string) (string, 
 			if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
 				return cand, nil
 			}
+			return "", fmt.Errorf("override kernel %s has no debug/vmlinux asset", st.KernelDir)
 		}
 	}
 

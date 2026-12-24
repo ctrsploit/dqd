@@ -6,6 +6,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -19,6 +20,13 @@ import (
 	"github.com/ctrsploit/dqd/cli/pkg/prefs"
 	"github.com/ctrsploit/dqd/cli/pkg/remote"
 	"github.com/ctrsploit/dqd/cli/pkg/resolve"
+)
+
+// Cobra command group IDs mirroring Docker CLI's three-tier structure.
+const (
+	groupCommon   = "common"
+	groupManage   = "management"
+	groupCommands = "commands"
 )
 
 // version is injected at build time (main sets it via SetVersion,
@@ -93,26 +101,23 @@ func (a *App) eprintf(format string, args ...any) {
 	fmt.Fprintf(a.Stderr, format, args...)
 }
 
-// Execute runs the CLI; it returns the process exit code.
-func Execute(id Identity) int {
+// NewRootCmd constructs the grouped Cobra command tree for app.
+func NewRootCmd(app *App) *cobra.Command {
 	noUpdate := false
 	root := &cobra.Command{
-		Use:           id.Name,
-		Short:         id.Short,
-		Long:          id.Long,
+		Use:           app.Identity.Name,
+		Short:         app.Identity.Short,
+		Long:          app.Identity.Long,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
+	root.SetOut(app.Stdout)
+	root.SetErr(app.Stderr)
 	root.PersistentFlags().BoolVar(&noUpdate, "no-update", false,
 		"never contact the remote repository this run")
 
-	app, err := NewApp(id)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", id.Name, err)
-		return 1
-	}
-	// flags are only parsed during Execute; apply --no-update from a
-	// PersistentPreRun hook so every subcommand sees it in time
+	// Flags are only parsed during Execute; apply --no-update from a
+	// PersistentPreRun hook so every subcommand sees it in time.
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		if noUpdate {
 			app.Prefs.Update = prefs.UpdateOff
@@ -120,31 +125,64 @@ func Execute(id Identity) int {
 		return nil
 	}
 
-	// Show commands in lifecycle order (discover → inspect → run →
-	// connect → observe → destroy), not cobra's alphabetical default:
-	// the help output doubles as onboarding documentation.
+	// Preserve intentional command order within each group rather than
+	// Cobra's alphabetical sorting so `dqd --help` reads like a quickstart.
 	cobra.EnableCommandSorting = false
-	for _, sub := range []*cobra.Command{
+	root.AddGroup(
+		&cobra.Group{ID: groupCommon, Title: "Common Commands:"},
+		&cobra.Group{ID: groupManage, Title: "Management Commands:"},
+		&cobra.Group{ID: groupCommands, Title: "Commands:"},
+	)
+	root.SetCompletionCommandGroupID(groupCommands)
+	root.SetHelpCommandGroupID(groupCommands)
+
+	addGrouped := func(groupID string, cmds ...*cobra.Command) {
+		for _, sub := range cmds {
+			sub.GroupID = groupID
+			root.AddCommand(sub)
+		}
+	}
+
+	addGrouped(groupCommon,
 		app.listCmd(),
-		app.infoCmd(),
 		app.upCmd(),
 		app.readyCmd(),
 		app.sshCmd(),
 		app.scpCmd(),
-		app.gdbCmd(),
-		app.resetCmd(),
-		app.snapshotCmd(),
 		app.psCmd(),
+		app.downCmd(),
+	)
+	addGrouped(groupManage,
+		app.snapshotCmd(),
+		app.kernelCmd(),
+		app.builderCmd(),
+	)
+	addGrouped(groupCommands,
+		app.infoCmd(),
 		app.startCmd(),
 		app.stopCmd(),
-		app.downCmd(),
+		app.logsCmd(),
+		app.gdbCmd(),
 		app.updateCmd(),
 		app.versionCmd(),
-	} {
-		root.AddCommand(sub)
-	}
+	)
 
+	return root
+}
+
+// Execute runs the CLI; it returns the process exit code.
+func Execute(id Identity) int {
+	app, err := NewApp(id)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", id.Name, err)
+		return 1
+	}
+	root := NewRootCmd(app)
 	if err := root.Execute(); err != nil {
+		var ec interface{ SilentExitCode() int }
+		if errors.As(err, &ec) {
+			return ec.SilentExitCode()
+		}
 		fmt.Fprintf(os.Stderr, "%s: %v\n", id.Name, err)
 		return 1
 	}

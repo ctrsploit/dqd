@@ -20,7 +20,6 @@ func TestWriteV2ComposeOverride(t *testing.T) {
 		Cmdline:   "nokaslr nosmep",
 		EnableGDB: true,
 		GDBWait:   true,
-		ResetRW:   true,
 	})
 	if err != nil {
 		t.Fatalf("writeV2ComposeOverride: %v", err)
@@ -38,7 +37,6 @@ func TestWriteV2ComposeOverride(t *testing.T) {
 		"DQD_APPEND_CMDLINE=nokaslr nosmep",
 		"DQD_GDB=1",
 		"DQD_GDB_WAIT=1",
-		"DQD_RESET=1",
 		"127.0.0.1::1234",
 	} {
 		if !strings.Contains(s, want) {
@@ -47,7 +45,7 @@ func TestWriteV2ComposeOverride(t *testing.T) {
 	}
 }
 
-func TestDiskSnapshotSaveRestoreAndReset(t *testing.T) {
+func TestDiskSnapshotSaveRestoreAndWipe(t *testing.T) {
 	stateDir := t.TempDir()
 	rwPath := filepath.Join(stateDir, "dqd-root-rw.qcow2")
 	dataPath := filepath.Join(stateDir, "dqd-data-00.qcow2")
@@ -98,7 +96,7 @@ func TestDiskSnapshotSaveRestoreAndReset(t *testing.T) {
 		t.Fatalf("initrd.img should not have been removed: %v", err)
 	}
 
-	// Wipe disks via reset
+	// Wipe disks via wipeStateDisks
 	removed, err := wipeStateDisks(stateDir)
 	if err != nil {
 		t.Fatalf("wipeStateDisks: %v", err)

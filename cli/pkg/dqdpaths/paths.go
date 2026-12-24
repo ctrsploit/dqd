@@ -77,11 +77,32 @@ func StateDir(project string) (string, error) {
 }
 
 // KernelCacheDir returns the host cache directory for extracted vmlinux debug
-// binaries (<CacheDir>/kernels).
+// binaries and named/cached Kernel Bundles (<CacheDir>/kernels).
 func KernelCacheDir() (string, error) {
 	dir, err := CacheDir()
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, "kernels"), nil
+}
+
+// RuntimeCacheDir returns the host cache directory for pulled v2 runtime OCI
+// layouts used by `dqd builder vm` (<CacheDir>/runtime).
+func RuntimeCacheDir() (string, error) {
+	dir, err := CacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "runtime"), nil
+}
+
+// WorkTmpDir returns the scratch root under CacheDir (<CacheDir>/.tmp) for
+// container-forwarded kernel/builder workflows, avoiding small tmpfs /tmp
+// ENOSPC and Snap Docker /tmp bind-mount restrictions while honoring DQD_CACHE.
+func WorkTmpDir() (string, error) {
+	dir, err := CacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, ".tmp"), nil
 }

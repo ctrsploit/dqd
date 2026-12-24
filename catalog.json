@@ -3622,6 +3622,18 @@
       "compose_hash": "sha256:792a228bd385a3f5198d5e6346a2a97783526bf64539707dfcb879558ab21c92"
     },
     {
+      "path": "dqd/v2-builder",
+      "has_compose": false,
+      "env_image": "dqd-builder",
+      "env_version": "v2.0.0",
+      "ssh_user": "root",
+      "ssh_password": "root",
+      "project": "v2-builder",
+      "skip_ssh_config": true,
+      "builder_version": 2,
+      "compose_hash": "sha256:5129b3958a8182aa9547ac9c049c3c31b96bf16d6742c1aed8c63a4a51b7a611"
+    },
+    {
       "path": "dqd/v2",
       "has_compose": false,
       "env_image": "dqd",

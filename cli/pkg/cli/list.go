@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -10,19 +11,27 @@ import (
 )
 
 // listCmd lists environments. Default is a per-component summary
-// (463 entries as a full dump is too dense to scan); a prefix
-// argument or --all expands to the full grouped path list.
+// (hundreds of entries as a full dump is too dense to scan); a prefix
+// argument, filter flag (--v2, --search), or --all expands to the full
+// grouped path list.
 func (a *App) listCmd() *cobra.Command {
-	var useRemote, all bool
+	var (
+		useRemote bool
+		all       bool
+		onlyV2    bool
+		search    string
+		asJSON    bool
+	)
 	cmd := &cobra.Command{
 		Use:               "list [prefix]",
+		Aliases:           []string{"ls"},
 		Short:             "List environments: component summary by default, full paths with a prefix or --all",
 		Args:              cobra.MaximumNArgs(1),
-		ValidArgsFunction: a.envCompletion,
+		ValidArgsFunction: a.envOrComponentCompletion,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prefix := ""
 			if len(args) == 1 {
-				prefix = args[0]
+				prefix = cleanEnvArg(args[0])
 			}
 			ix := a.Identity.Index
 			if useRemote {
@@ -35,17 +44,48 @@ func (a *App) listCmd() *cobra.Command {
 			if ix == nil {
 				return fmt.Errorf("no embedded snapshot in this build (run `make cli`)")
 			}
-			if prefix == "" && !all {
+
+			searchLower := strings.ToLower(strings.TrimSpace(search))
+			filtered := filterEnvs(ix.Envs, prefix, onlyV2, searchLower)
+
+			if asJSON {
+				return writeJSON(a.Stdout, filtered)
+			}
+			if prefix == "" && !all && !onlyV2 && searchLower == "" {
 				printSummary(a, ix)
 				return nil
 			}
-			printEnvs(a, ix, prefix)
+			printFilteredEnvs(a, filtered)
 			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&useRemote, "remote", false, "list from the remote repository catalog instead of the embedded snapshot")
 	cmd.Flags().BoolVar(&all, "all", false, "print every environment instead of the component summary")
+	cmd.Flags().BoolVar(&onlyV2, "v2", false, "show only Builder v2 environments")
+	cmd.Flags().StringVar(&search, "search", "", "filter environments by case-insensitive substring (matches path or image)")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "output matching environments as JSON")
 	return cmd
+}
+
+func filterEnvs(envs []catalog.Env, prefix string, onlyV2 bool, searchLower string) []catalog.Env {
+	out := make([]catalog.Env, 0, len(envs))
+	for _, e := range envs {
+		if prefix != "" && e.Path != prefix && !hasDirPrefix(e.Path, prefix) {
+			continue
+		}
+		if onlyV2 && e.EffectiveBuilderVersion() < 2 {
+			continue
+		}
+		if searchLower != "" {
+			if !strings.Contains(strings.ToLower(e.Path), searchLower) &&
+				!strings.Contains(strings.ToLower(e.EnvImage), searchLower) &&
+				!strings.Contains(strings.ToLower(e.Image), searchLower) {
+				continue
+			}
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // printSummary renders the per-component overview shown by default.
@@ -64,26 +104,29 @@ func printSummary(a *App, ix *catalog.Index) {
 		a.printf("%-24s %5d\n", g, counts[g])
 	}
 	a.printf("\n%d environments in %d components\n", len(ix.Envs), len(order))
-	a.printf("expand: %s list <component>   dump all: %s list --all\n", a.Identity.Name, a.Identity.Name)
+	a.printf("expand: %s list <component>   dump all: %s list --all   v2 only: %s list --v2\n",
+		a.Identity.Name, a.Identity.Name, a.Identity.Name)
 }
 
-// printEnvs renders the grouped path list.
-func printEnvs(a *App, ix *catalog.Index, prefix string) {
+// printFilteredEnvs renders the grouped path list.
+func printFilteredEnvs(a *App, envs []catalog.Env) {
 	currentGroup := ""
-	for _, e := range ix.Envs {
-		if prefix != "" && e.Path != prefix && !hasDirPrefix(e.Path, prefix) {
-			continue
-		}
+	for _, e := range envs {
 		group := topSegment(e.Path)
 		if group != currentGroup {
 			a.printf("\n[%s]\n", group)
 			currentGroup = group
 		}
-		// build-only entries (no compose file, e.g. k8s base images)
-		// cannot be `up`ped — mark them so runnable envs stand out
-		suffix := ""
+		var tags []string
+		if e.EffectiveBuilderVersion() >= 2 {
+			tags = append(tags, "v2")
+		}
 		if !e.HasCompose {
-			suffix = " (build-only)"
+			tags = append(tags, "build-only")
+		}
+		suffix := ""
+		if len(tags) > 0 {
+			suffix = " (" + strings.Join(tags, ", ") + ")"
 		}
 		a.printf("%s%s\n", e.Path, suffix)
 	}
