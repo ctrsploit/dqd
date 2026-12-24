@@ -19,7 +19,7 @@ const (
 	// DefaultBuilderImage is the unprivileged rootless dqd-builder OCI image
 	// published by CI from dqd/v2-builder/. Override via DQD_BUILDER_IMAGE or
 	// --builder-image.
-	DefaultBuilderImage = "ghcr.io/ctrsploit/dqd-builder:ctr_v2.0.0"
+	DefaultBuilderImage = "ghcr.io/ctrsploit/dqd-builder:ctr_v2.1.0"
 
 	// DefaultV2RuntimeImage is the multi-arch v2 QEMU runtime OCI image used by
 	// `dqd builder vm`. Override via DQD_V2_RUNTIME_IMAGE or --runtime-image.

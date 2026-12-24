@@ -557,7 +557,7 @@ func waitForDiskSerials(required []string, timeout time.Duration) (map[string]st
 					missingList = append(missingList, req)
 				}
 			}
-			return nil, fmt.Errorf("timed out waiting for virtio-blk serials %v (found: %v)", missingList, found)
+			return nil, fmt.Errorf("timed out waiting for dqd block devices %v (found: %v)", missingList, found)
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
@@ -565,37 +565,78 @@ func waitForDiskSerials(required []string, timeout time.Duration) (map[string]st
 
 func scanVirtioSerials() map[string]string {
 	found := make(map[string]string)
-	entries, err := os.ReadDir("/sys/block")
-	if err != nil {
-		return found
+
+	// 1. Direct Kernel Boot: match virtio-blk whole disks via /sys/block/vd*/serial.
+	if entries, err := os.ReadDir("/sys/block"); err == nil {
+		for _, e := range entries {
+			name := e.Name()
+			if !strings.HasPrefix(name, "vd") {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join("/sys/block", name, "serial"))
+			if err != nil {
+				continue
+			}
+			serial := strings.TrimSpace(strings.TrimRight(string(raw), "\x00"))
+			if !strings.HasPrefix(serial, "dqd-") {
+				continue
+			}
+			devPath := filepath.Join("/dev", name)
+			ensureClassBlockDevNode(name, devPath)
+			found[serial] = devPath
+		}
 	}
-	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasPrefix(name, "vd") {
-			continue
+
+	// 2. Whole-disk BIOS/UEFI GPT export: match partitions across any disk controller
+	// (virtio-blk, IDE/SATA/AHCI, SCSI, NVMe) via /sys/class/block/<part>/uevent PARTNAME=dqd-*.
+	if entries, err := os.ReadDir("/sys/class/block"); err == nil {
+		for _, e := range entries {
+			name := e.Name()
+			raw, err := os.ReadFile(filepath.Join("/sys/class/block", name, "uevent"))
+			if err != nil {
+				continue
+			}
+			partName := parseUeventField(string(raw), "PARTNAME")
+			if !strings.HasPrefix(partName, "dqd-") {
+				continue
+			}
+			if _, exists := found[partName]; exists {
+				continue
+			}
+			devName := parseUeventField(string(raw), "DEVNAME")
+			if devName == "" {
+				devName = name
+			}
+			devPath := filepath.Join("/dev", devName)
+			ensureClassBlockDevNode(name, devPath)
+			found[partName] = devPath
 		}
-		raw, err := os.ReadFile(filepath.Join("/sys/block", name, "serial"))
-		if err != nil {
-			continue
-		}
-		serial := strings.TrimSpace(strings.TrimRight(string(raw), "\x00"))
-		if !strings.HasPrefix(serial, "dqd-") {
-			continue
-		}
-		devPath := filepath.Join("/dev", name)
-		ensureBlockDevNode(name, devPath)
-		found[serial] = devPath
 	}
+
 	return found
 }
 
-func ensureBlockDevNode(sysName, devPath string) {
+func parseUeventField(content, key string) string {
+	prefix := key + "="
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, prefix) {
+			return strings.TrimSpace(strings.TrimPrefix(line, prefix))
+		}
+	}
+	return ""
+}
+
+func ensureClassBlockDevNode(sysName, devPath string) {
 	if _, err := os.Stat(devPath); err == nil {
 		return
 	}
-	raw, err := os.ReadFile(filepath.Join("/sys/block", sysName, "dev"))
+	raw, err := os.ReadFile(filepath.Join("/sys/class/block", sysName, "dev"))
 	if err != nil {
-		return
+		raw, err = os.ReadFile(filepath.Join("/sys/block", sysName, "dev"))
+		if err != nil {
+			return
+		}
 	}
 	majStr, minStr, ok := strings.Cut(strings.TrimSpace(string(raw)), ":")
 	if !ok {
@@ -604,6 +645,9 @@ func ensureBlockDevNode(sysName, devPath string) {
 	maj, err1 := strconv.Atoi(majStr)
 	min, err2 := strconv.Atoi(minStr)
 	if err1 != nil || err2 != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(devPath), 0o755); err != nil {
 		return
 	}
 	dev := int((maj << 8) | (min & 0xff) | ((min & 0xfff00) << 12))

@@ -149,7 +149,7 @@ func TestRootCommandGroupsAndHelp(t *testing.T) {
 	for _, sub := range [][]string{
 		{"kernel", "import"}, {"kernel", "extract"}, {"kernel", "pack"},
 		{"kernel", "list"}, {"kernel", "inspect"}, {"kernel", "rm"},
-		{"builder", "prebuild"}, {"builder", "vm"}, {"builder", "validate"},
+		{"builder", "prebuild"}, {"builder", "vm"}, {"builder", "export"}, {"builder", "validate"},
 	} {
 		if _, _, err := root.Find(sub); err != nil {
 			t.Fatalf("missing subcommand %v: %v", sub, err)

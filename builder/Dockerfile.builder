@@ -46,7 +46,12 @@ RUN apk add --no-cache \
         lz4 \
         e2fsprogs \
         libarchive \
-        qemu-img && \
+        qemu-img \
+        dosfstools \
+        mtools \
+        grub \
+        grub-efi && \
+    if [ "$(uname -m)" = "x86_64" ]; then apk add --no-cache grub-bios; fi && \
     adduser -D -u 1000 builder
 
 COPY --from=go-builder /out/dqd-builder /usr/local/bin/dqd-builder
