@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -30,7 +31,7 @@ func (a *App) builderCmd() *cobra.Command {
 	var builderImage string
 	parent := &cobra.Command{
 		Use:   "builder",
-		Short: "Build v2 VM images and declarative base Dockerfiles (prebuild, vm, validate)",
+		Short: "Build and export v2 VM images and base Dockerfiles (prebuild, vm, export, validate)",
 	}
 	parent.PersistentFlags().StringVar(&builderImage, "builder-image", "",
 		"override dqd-builder container image (default $DQD_BUILDER_IMAGE or "+DefaultBuilderImage+")")
@@ -38,6 +39,7 @@ func (a *App) builderCmd() *cobra.Command {
 	parent.AddCommand(
 		a.builderPrebuildCmd(&builderImage),
 		a.builderVMCmd(&builderImage),
+		a.builderExportCmd(&builderImage),
 		a.builderValidateCmd(&builderImage),
 	)
 	return parent
@@ -422,5 +424,187 @@ func (a *App) builderValidateCmd(builderImage *string) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&verifyHashes, "verify-hashes", true, "verify on-disk artifact SHA256 digests")
+	return cmd
+}
+
+func (a *App) builderExportCmd(builderImage *string) *cobra.Command {
+	var (
+		fromRef     string
+		outPath     string
+		firmware    string
+		format      string
+		rwSizeMB    int64
+		cmdline     string
+		grubTimeout int
+		noCompress  bool
+	)
+	cmd := &cobra.Command{
+		Use:   "export",
+		Short: "Export a v2 VM image or bundle to a standalone BIOS/UEFI bootable qcow2 or raw disk",
+		Long: fmt.Sprintf("Export an existing Builder v2 bundle directory or v2 VM image (e.g.\n"+
+			"ghcr.io/ctrsploit/ubuntu-24.04:v0.5.1) into a standalone GPT whole-disk image\n"+
+			"bootable by legacy BIOS (GRUB i386-pc) and/or UEFI (OVMF / BOOTX64.EFI) with\n"+
+			"QEMU -drive alone (no -kernel/-initrd required). Runs unprivileged and offline\n"+
+			"(--network=none) inside the dqd-builder container.\n"+
+			"\n"+
+			"  %s builder export --from ghcr.io/ctrsploit/ubuntu-24.04:v0.5.1 -o ubuntu-24.04.qcow2",
+			a.cliName()),
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(fromRef) == "" {
+				return fmt.Errorf("--from <v2-vm-image|bundle-dir> is required")
+			}
+			if strings.TrimSpace(outPath) == "" {
+				return fmt.Errorf("-o/--out <path> is required")
+			}
+			if rwSizeMB < 0 {
+				return fmt.Errorf("--rw-size-mb must be >= 0 (got %d)", rwSizeMB)
+			}
+			if grubTimeout < 0 {
+				return fmt.Errorf("--grub-timeout must be >= 0 (got %d)", grubTimeout)
+			}
+			format = strings.ToLower(strings.TrimSpace(format))
+			if format == "" {
+				format = "qcow2"
+			}
+			if format != "qcow2" && format != "raw" {
+				return fmt.Errorf("unsupported --format %q (expected qcow2 or raw)", format)
+			}
+			firmware = strings.ToLower(strings.TrimSpace(firmware))
+			if firmware != "" && firmware != "hybrid" && firmware != "bios" && firmware != "uefi" {
+				return fmt.Errorf("unsupported --firmware %q (expected hybrid, bios, or uefi)", firmware)
+			}
+
+			expandedOut, err := expandTilde(outPath)
+			if err != nil {
+				return err
+			}
+			absOut, err := filepath.Abs(expandedOut)
+			if err != nil {
+				return err
+			}
+			if fi, serr := os.Stat(absOut); serr == nil && fi.IsDir() {
+				return fmt.Errorf("--out %q is a directory; pass a file path such as vm.qcow2", outPath)
+			}
+
+			c := ctx()
+			img, err := ensureBuilderImage(c, *builderImage, a.Stderr)
+			if err != nil {
+				return err
+			}
+
+			workTmp, err := makeWorkTempDir("export-disk-*")
+			if err != nil {
+				return err
+			}
+			defer func() { _ = os.RemoveAll(workTmp) }()
+
+			// Resolve --from: either a local bundle directory containing vm-manifest.json
+			// or a v2 VM container image (local daemon or pulled from registry).
+			var bundleDir string
+			expandedFrom, err := expandTilde(strings.TrimSpace(fromRef))
+			if err != nil {
+				return err
+			}
+			if fi, serr := os.Stat(expandedFrom); serr == nil && fi.IsDir() {
+				absFrom, err := filepath.Abs(expandedFrom)
+				if err != nil {
+					return err
+				}
+				if _, merr := os.Stat(filepath.Join(absFrom, "vm-manifest.json")); merr != nil {
+					return fmt.Errorf("bundle directory %q missing vm-manifest.json", fromRef)
+				}
+				bundleDir = absFrom
+			} else if isExplicitLocalPath(strings.TrimSpace(fromRef)) {
+				return fmt.Errorf("local bundle directory %q not found", fromRef)
+			} else {
+				// Docker/OCI v2 VM image reference: pull if missing, extract /dqd bundle.
+				if _, idErr := docker.ImageID(c, fromRef); idErr != nil {
+					a.eprintf("# pulling v2 VM image %s\n", fromRef)
+					if perr := docker.PullImage(c, fromRef, a.Stderr, a.Stderr); perr != nil {
+						return fmt.Errorf("pull %q: %w", fromRef, perr)
+					}
+				}
+				ctrID, cerr := docker.CreateContainer(c, fromRef)
+				if cerr != nil {
+					return cerr
+				}
+				defer func() { _ = docker.RemoveContainer(context.Background(), ctrID) }()
+
+				if _, rerr := docker.ReadFile(c, ctrID, "/dqd/vm-manifest.json"); rerr != nil {
+					return fmt.Errorf("image %q is not a Builder v2 VM image (missing /dqd/vm-manifest.json)", fromRef)
+				}
+				bundleDir = filepath.Join(workTmp, "bundle")
+				if err := os.MkdirAll(bundleDir, 0o755); err != nil {
+					return err
+				}
+				a.eprintf("# extracting v2 bundle from %s\n", fromRef)
+				if err := docker.CopyFrom(c, ctrID, "/dqd/.", bundleDir); err != nil {
+					return fmt.Errorf("extract /dqd from %q: %w", fromRef, err)
+				}
+			}
+
+			outDir := filepath.Dir(absOut)
+			if err := os.MkdirAll(outDir, 0o755); err != nil {
+				return err
+			}
+			spoolDir := filepath.Join(workTmp, "tmp")
+			if err := os.MkdirAll(spoolDir, 0o755); err != nil {
+				return err
+			}
+
+			outBase := filepath.Base(absOut)
+			bArgs := []string{
+				"export-disk",
+				"--bundle", "/in/bundle",
+				"--out", "/out/" + outBase,
+				"--format", format,
+				"--temp-dir", "/worktmp",
+				fmt.Sprintf("--grub-timeout=%d", grubTimeout),
+				fmt.Sprintf("--compress=%t", !noCompress),
+			}
+			if firmware != "" {
+				bArgs = append(bArgs, "--firmware", firmware)
+			}
+			if rwSizeMB > 0 {
+				bArgs = append(bArgs, "--rw-size-mb", strconv.FormatInt(rwSizeMB, 10))
+			}
+			if strings.TrimSpace(cmdline) != "" {
+				bArgs = append(bArgs, "--cmdline", strings.TrimSpace(cmdline))
+			}
+
+			a.eprintf("# exporting standalone bootable %s disk offline (--network=none)\n", format)
+			if err := docker.RunBuilder(c, docker.BuilderRunOpts{
+				Image:   img,
+				Offline: true,
+				Mounts: []docker.BindMount{
+					{HostPath: bundleDir, ContainerPath: "/in/bundle", ReadOnly: true},
+					{HostPath: outDir, ContainerPath: "/out"},
+					{HostPath: spoolDir, ContainerPath: "/worktmp"},
+				},
+				Args:   bArgs,
+				Stdout: a.Stderr,
+				Stderr: a.Stderr,
+			}); err != nil {
+				return err
+			}
+			a.printf("exported bootable disk: %s\n", absOut)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&fromRef, "from", "", "source v2 VM image ref or local v2 bundle directory [required]")
+	cmd.Flags().StringVarP(&outPath, "out", "o", "", "output standalone bootable disk file path (e.g. vm.qcow2) [required]")
+	cmd.Flags().StringVar(&firmware, "firmware", "", "boot firmware target: hybrid (default on amd64), bios, or uefi (default on arm64)")
+	cmd.Flags().StringVar(&format, "format", "qcow2", "output disk format (qcow2 or raw)")
+	cmd.Flags().Int64Var(&rwSizeMB, "rw-size-mb", 0, "writable ext4 partition size in MiB (defaults to manifest rw_disk.size_mb)")
+	cmd.Flags().StringVar(&cmdline, "cmdline", "", "extra kernel command line parameters written to grub.cfg")
+	cmd.Flags().IntVar(&grubTimeout, "grub-timeout", 0, "GRUB menu timeout in seconds")
+	cmd.Flags().BoolVar(&noCompress, "no-compress", false, "disable qcow2 compression for faster export")
+	_ = cmd.RegisterFlagCompletionFunc("firmware", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+		return []string{"hybrid", "bios", "uefi"}, cobra.ShellCompDirectiveNoFileComp
+	})
+	_ = cmd.RegisterFlagCompletionFunc("format", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+		return []string{"qcow2", "raw"}, cobra.ShellCompDirectiveNoFileComp
+	})
 	return cmd
 }

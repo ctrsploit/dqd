@@ -127,3 +127,16 @@ func TestParseCmdlineLegacyAndSELinuxRoot(t *testing.T) {
 		t.Fatalf("missing required serials %v (got %v)", wantReq, req)
 	}
 }
+
+func TestParseUeventField(t *testing.T) {
+	uevent := "MAJOR=253\nMINOR=3\nDEVNAME=vda3\nDEVTYPE=partition\nPARTN=3\nPARTNAME=dqd-layer-00\n"
+	if got := parseUeventField(uevent, "PARTNAME"); got != "dqd-layer-00" {
+		t.Fatalf("parseUeventField(PARTNAME) = %q, want dqd-layer-00", got)
+	}
+	if got := parseUeventField(uevent, "DEVNAME"); got != "vda3" {
+		t.Fatalf("parseUeventField(DEVNAME) = %q, want vda3", got)
+	}
+	if got := parseUeventField(uevent, "MISSING"); got != "" {
+		t.Fatalf("parseUeventField(MISSING) = %q, want empty", got)
+	}
+}

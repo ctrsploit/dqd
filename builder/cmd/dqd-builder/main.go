@@ -10,6 +10,7 @@ import (
 
 	"github.com/ctrsploit/dqd/builder"
 	"github.com/ctrsploit/dqd/builder/internal/disk"
+	"github.com/ctrsploit/dqd/builder/internal/exporter"
 	"github.com/ctrsploit/dqd/builder/internal/fsstream"
 	"github.com/ctrsploit/dqd/builder/internal/kernel"
 	"github.com/ctrsploit/dqd/builder/internal/oci"
@@ -44,6 +45,8 @@ func main() {
 		err = runPackKernel(os.Args[2:])
 	case "pack":
 		err = runPack(os.Args[2:])
+	case "export-disk":
+		err = runExportDisk(os.Args[2:])
 	case "pull":
 		err = runPull(os.Args[2:])
 	case "push":
@@ -76,6 +79,7 @@ Commands:
   kernel-bundle    Build or import a standalone Kernel Bundle from .deb/.rpm packages, OCI layout, or local kernel
   pack-kernel      Package a standalone Kernel Bundle into a deterministic FROM-scratch OCI Image Layout
   pack             Assemble a deterministic multi-layer OCI Image Layout from runtime + v2 bundle
+  export-disk      Export a v2 bundle into a standalone BIOS/UEFI bootable whole-disk qcow2 or raw image
   pull             Pull an image from a registry directly into an OCI Image Layout
   push             Push an OCI Image Layout directly to a registry (with cross-repo blob mount)
   pack-initramfs   Package a static dqd-init binary into micro-initramfs.<arch>.cpio.gz
@@ -694,5 +698,59 @@ func runPrebuild(args []string) error {
 		return fmt.Errorf("write %s: %w", outPath, err)
 	}
 	fmt.Printf("profile=%s base_image=%s dockerfile=%s\n", p.Name, p.BaseImage, outPath)
+	return nil
+}
+
+func runExportDisk(args []string) error {
+	fs := flag.NewFlagSet("export-disk", flag.ContinueOnError)
+	var (
+		bundleDir     string
+		outPath       string
+		outFormat     string
+		firmwareStr   string
+		initramfsPath string
+		rwSizeMB      int64
+		extraCmdline  string
+		grubTimeout   int
+		compress      bool
+		tempDir       string
+	)
+	fs.StringVar(&bundleDir, "bundle", "", "Path to v2 bundle directory (vm-manifest.json + kernel/ + layers/) (required)")
+	fs.StringVar(&outPath, "out", "", "Output standalone bootable disk image path (required)")
+	fs.StringVar(&outFormat, "format", "qcow2", "Output disk format (qcow2 or raw)")
+	fs.StringVar(&firmwareStr, "firmware", "", "Boot firmware target: hybrid (default on amd64), bios, or uefi (default on arm64)")
+	fs.StringVar(&initramfsPath, "initramfs", "", "Optional explicit path to micro-initramfs.<arch>.cpio.gz")
+	fs.Int64Var(&rwSizeMB, "rw-size-mb", 0, "Writable ext4 partition size in MiB (defaults to manifest rw_disk.size_mb)")
+	fs.StringVar(&extraCmdline, "cmdline", "", "Optional extra kernel command line parameters written to grub.cfg")
+	fs.IntVar(&grubTimeout, "grub-timeout", 0, "GRUB menu timeout in seconds (default 0)")
+	fs.BoolVar(&compress, "compress", true, "Compress output qcow2 image (qemu-img convert -c)")
+	fs.StringVar(&tempDir, "temp-dir", "", "Temporary spool directory (defaults to TMPDIR)")
+
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected positional arguments: %v", fs.Args())
+	}
+	res, err := exporter.Export(context.Background(), exporter.ExportRequest{
+		BundleDir:     bundleDir,
+		OutPath:       outPath,
+		OutFormat:     outFormat,
+		Firmware:      exporter.FirmwareMode(firmwareStr),
+		InitramfsPath: initramfsPath,
+		RWSizeMB:      rwSizeMB,
+		ExtraCmdline:  extraCmdline,
+		GRUBTimeout:   grubTimeout,
+		Compress:      compress,
+		TempDir:       tempDir,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("exported=%s format=%s firmware=%s arch=%s kernel=%s size=%d virtual_bytes=%d partitions=%d sha256=%s\n",
+		res.OutPath, res.Format, res.Firmware, res.Arch, res.Kernel, res.SizeBytes, res.VirtualBytes, len(res.Partitions), res.SHA256)
+	for _, p := range res.Partitions {
+		fmt.Printf("  part[%d] %-16s lba=%d..%d size=%d\n", p.Number, p.Name, p.StartLBA, p.EndLBA, p.SizeBytes)
+	}
 	return nil
 }
