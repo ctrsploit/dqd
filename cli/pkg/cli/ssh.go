@@ -2,12 +2,15 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/ctrsploit/dqd/cli/pkg/agentclient"
 	"github.com/ctrsploit/dqd/cli/pkg/docker"
 	"github.com/ctrsploit/dqd/cli/pkg/sshclient"
 )
@@ -26,6 +29,23 @@ func (a *App) sshCmd() *cobra.Command {
 				return err
 			}
 			e := res.Env
+
+			// Prefer dqd-agent virtio-serial channel for non-interactive remote commands
+			// when enabled on the running container; fall back silently to SSH otherwise.
+			if len(args) > 1 && os.Getenv("DQD_NO_AGENT") != "1" {
+				if agentPort := a.liveAgentPort(e); agentPort != "" {
+					err := agentclient.Exec(ctx(), agentclient.Config{
+						Port:  agentPort,
+						Token: os.Getenv("DQD_AGENT_TOKEN"),
+					}, strings.Join(args[1:], " "), a.Stdout, a.Stderr)
+					if err == nil {
+						return nil
+					}
+					if !errors.Is(err, agentclient.ErrUnavailable) {
+						return err
+					}
+				}
+			}
 
 			port, err := a.liveSSHPort(args[0], e)
 			if err != nil {
@@ -72,11 +92,38 @@ func (a *App) readyCmd() *cobra.Command {
 
 			// prefer the live port binding; fall back to the catalog port
 			port := e.SSHPort
+			agentPort := ""
 			if byProject, err := docker.RunningByProject(ctx()); err == nil {
 				if pick, _ := a.pickRunningContainer(byProject, e); pick != nil {
 					if live, err := docker.HostPort(ctx(), pick.Name, "22"); err == nil {
 						port = live
 					}
+					if os.Getenv("DQD_NO_AGENT") != "1" {
+						if liveAgent, err := docker.HostPort(ctx(), pick.Name, "2222"); err == nil {
+							agentPort = liveAgent
+						}
+					}
+				}
+			}
+			if agentPort != "" {
+				probes, aerr := agentclient.WaitReady(ctx(), agentclient.Config{
+					Port:  agentPort,
+					Token: os.Getenv("DQD_AGENT_TOKEN"),
+				}, timeout, func() {
+					a.eprintf("# waiting for dqd-agent on 127.0.0.1:%s (timeout %s)\n", agentPort, timeout)
+				})
+				if aerr == nil {
+					if port != "" {
+						a.printf("%s is ready on 127.0.0.1:%s (via dqd-agent, probes=%s)\n",
+							args[0], port, strings.Join(probes, ","))
+					} else {
+						a.printf("%s is ready (via dqd-agent, probes=%s)\n",
+							args[0], strings.Join(probes, ","))
+					}
+					return nil
+				}
+				if !errors.Is(aerr, agentclient.ErrUnavailable) {
+					return aerr
 				}
 			}
 			if port == "" {

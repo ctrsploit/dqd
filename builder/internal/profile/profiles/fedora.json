@@ -1,0 +1,22 @@
+{
+  "name": "fedora",
+  "description": "Fedora v2-ready base with kernel-core/modules, systemd, NetworkManager, and OpenSSH",
+  "base_image": "fedora:41",
+  "package_manager": "dnf",
+  "hostname": "fedora-v2",
+  "packages": [
+    "kernel-core",
+    "kernel-modules",
+    "systemd",
+    "systemd-udev",
+    "NetworkManager",
+    "iproute",
+    "openssh-server",
+    "openssh-clients",
+    "ca-certificates"
+  ],
+  "post_commands": [
+    "ssh-keygen -A",
+    "mkdir -p /etc/ssh/sshd_config.d && echo 'PermitRootLogin yes' > /etc/ssh/sshd_config.d/90-prebuild.conf"
+  ]
+}

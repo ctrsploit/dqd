@@ -41,13 +41,19 @@ type LaunchConfig struct {
 	QemuMacAddr1    string
 	QemuSocketIP    string
 	DisableKVM      bool
+	DisableAgent    bool   // DQD_NO_AGENT=1 disables virtio-serial agent bridge
+	AgentToken      string // optional DQD_AGENT_TOKEN handshake secret
 	ExtraQEMUArgs   []string
 }
 
-// PreparedLaunch holds the resolved QEMU binary path and full argument vector.
+// PreparedLaunch holds the resolved QEMU binary path, full argument vector,
+// and optional dqd-agent bridge settings.
 type PreparedLaunch struct {
-	Binary string
-	Args   []string
+	Binary       string
+	Args         []string
+	AgentEnabled bool
+	AgentSocket  string
+	AgentTCPPort int
 }
 
 // Prepare loads and validates vm-manifest.json and kernel-meta.json, prepares
@@ -168,11 +174,17 @@ func Prepare(cfg LaunchConfig) (*PreparedLaunch, error) {
 		seededDisks[dm.Serial] = ovPath
 	}
 
-	binName, args, err := buildQEMUArgs(m, k, baseDir, kernelDir, initrdPath, rwDiskPath, rwQemuFmt, seededDisks, cfg)
+	binName, args, agentEnabled, agentSocket, agentTCPPort, err := buildQEMUArgs(m, k, baseDir, kernelDir, initrdPath, rwDiskPath, rwQemuFmt, seededDisks, cfg)
 	if err != nil {
 		return nil, err
 	}
-	return &PreparedLaunch{Binary: binName, Args: args}, nil
+	return &PreparedLaunch{
+		Binary:       binName,
+		Args:         args,
+		AgentEnabled: agentEnabled,
+		AgentSocket:  agentSocket,
+		AgentTCPPort: agentTCPPort,
+	}, nil
 }
 
 func resolveInitramfsPath(m *spec.VMManifest, baseDir, fallbackDir string, verify bool) (string, error) {
@@ -321,7 +333,7 @@ func buildQEMUArgs(
 	baseDir, kernelDir, initrdPath, rwDiskPath, rwQemuFmt string,
 	seededDisks map[string]string,
 	cfg LaunchConfig,
-) (string, []string, error) {
+) (string, []string, bool, string, int, error) {
 	binName := "qemu-system-x86_64"
 	machine := "q35"
 	if m.Arch == spec.ArchARM64 {
@@ -402,9 +414,35 @@ func buildQEMUArgs(
 	if cfg.QemuSocketIP != "" {
 		seedPath, err := buildSeedImg(cfg.WorkDir, cfg.QemuSocketIP)
 		if err != nil {
-			return "", nil, err
+			return "", nil, false, "", 0, err
 		}
 		args = append(args, "-drive", fmt.Sprintf("file=%s,if=virtio,format=raw", seedPath))
+	}
+
+	// Optional virtio-serial channel for dqd-agent (only attached when manifest
+	// enables agent AND target kernel advertises virtio_console/serial support).
+	var (
+		agentEnabled bool
+		agentSocket  string
+		agentTCPPort int
+	)
+	if !cfg.DisableAgent && m.Guest.Agent != nil && m.Guest.Agent.Enabled && k.Capabilities.Virtio.Serial {
+		portName := m.Guest.Agent.PortName
+		if portName == "" {
+			portName = spec.DefaultAgentPortName
+		}
+		agentTCPPort = m.Guest.Agent.TCPPort
+		if agentTCPPort == 0 {
+			agentTCPPort = spec.DefaultAgentTCPPort
+		}
+		agentSocket = filepath.Join(cfg.WorkDir, "dqd-agent.sock")
+		_ = os.Remove(agentSocket)
+		args = append(args,
+			"-chardev", fmt.Sprintf("socket,path=%s,server=on,wait=off,id=dqd_agent", agentSocket),
+			"-device", "virtio-serial-pci",
+			"-device", fmt.Sprintf("virtserialport,chardev=dqd_agent,name=%s", portName),
+		)
+		agentEnabled = true
 	}
 
 	// Optional GDB stub exposed on 0.0.0.0:1234 for container port forwarding.
@@ -416,7 +454,7 @@ func buildQEMUArgs(
 	}
 
 	args = append(args, cfg.ExtraQEMUArgs...)
-	return binName, args, nil
+	return binName, args, agentEnabled, agentSocket, agentTCPPort, nil
 }
 
 func appendVirtioBlk(args []string, driveID, filePath, format, serial string, readOnly bool) []string {

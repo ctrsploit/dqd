@@ -1,0 +1,19 @@
+{
+  "name": "alpine",
+  "description": "Alpine Linux v2-ready base with linux-virt, OpenRC, iproute2, and OpenSSH",
+  "base_image": "alpine:3.21",
+  "package_manager": "apk",
+  "hostname": "alpine-v2",
+  "packages": [
+    "linux-virt",
+    "openrc",
+    "openssh",
+    "iproute2",
+    "e2fsprogs",
+    "ca-certificates"
+  ],
+  "post_commands": [
+    "ssh-keygen -A",
+    "echo 'PermitRootLogin yes' >> /etc/ssh/sshd_config"
+  ]
+}

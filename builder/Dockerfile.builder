@@ -16,6 +16,10 @@ RUN TARGET_GOARCH="${TARGETARCH:-$(go env GOARCH)}" && \
         go build -C /src/runtime -ldflags='-s -w' -o /out/dqd-init.amd64 ./cmd/dqd-init && \
     CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
         go build -C /src/runtime -ldflags='-s -w' -o /out/dqd-init.arm64 ./cmd/dqd-init && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+        go build -C /src/runtime -ldflags='-s -w' -o /out/dqd-agent.amd64 ./cmd/dqd-agent && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+        go build -C /src/runtime -ldflags='-s -w' -o /out/dqd-agent.arm64 ./cmd/dqd-agent && \
     CGO_ENABLED=0 GOOS=linux GOARCH="${TARGET_GOARCH}" \
         go build -C /src/runtime -ldflags='-s -w' -o /out/dqd-launch ./cmd/dqd-launch && \
     /tmp/dqd-builder-host pack-initramfs \
@@ -49,6 +53,8 @@ COPY --from=go-builder /out/dqd-builder /usr/local/bin/dqd-builder
 COPY --from=go-builder /out/dqd-launch /usr/local/bin/dqd-launch
 COPY --from=go-builder /out/micro-initramfs.amd64.cpio.gz /dqd/initramfs/micro-initramfs.amd64.cpio.gz
 COPY --from=go-builder /out/micro-initramfs.arm64.cpio.gz /dqd/initramfs/micro-initramfs.arm64.cpio.gz
+COPY --from=go-builder /out/dqd-agent.amd64 /dqd/agent/dqd-agent.amd64
+COPY --from=go-builder /out/dqd-agent.arm64 /dqd/agent/dqd-agent.arm64
 COPY --from=c-builder /out/dqd-tar2ext4 /usr/local/bin/dqd-tar2ext4
 
 USER 1000:1000
