@@ -97,6 +97,20 @@ func isExplicitLocalPath(raw string) bool {
 		strings.HasPrefix(raw, "~/")
 }
 
+func expandTilde(raw string) (string, error) {
+	if raw == "~" || strings.HasPrefix(raw, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("expand home dir for %q: %w", raw, err)
+		}
+		if raw == "~" {
+			return home, nil
+		}
+		return filepath.Join(home, raw[2:]), nil
+	}
+	return raw, nil
+}
+
 // prepareOCIInput turns a user-supplied source (existing OCI layout dir, local
 // Docker image tag, or remote registry image ref) into a host OCI Image Layout
 // directory ready for read-only bind mounting into offline dqd-builder.
@@ -105,8 +119,12 @@ func prepareOCIInput(c context.Context, builderImg, source, arch, workDir string
 	if source == "" {
 		return "", fmt.Errorf("source image or OCI layout path is required")
 	}
-	if isOCILayoutDir(source) {
-		abs, err := filepath.Abs(source)
+	expanded, err := expandTilde(source)
+	if err != nil {
+		return "", err
+	}
+	if isOCILayoutDir(expanded) {
+		abs, err := filepath.Abs(expanded)
 		if err != nil {
 			return "", err
 		}
@@ -115,7 +133,7 @@ func prepareOCIInput(c context.Context, builderImg, source, arch, workDir string
 	if isExplicitLocalPath(source) {
 		return "", fmt.Errorf("local path %q is not a valid OCI Image Layout directory (missing oci-layout or index.json)", source)
 	}
-	if fi, err := os.Stat(source); err == nil && fi.IsDir() {
+	if fi, err := os.Stat(expanded); err == nil && fi.IsDir() {
 		return "", fmt.Errorf("directory %q is not a valid OCI Image Layout (missing oci-layout or index.json)", source)
 	}
 
@@ -157,8 +175,8 @@ func prepareOCIInput(c context.Context, builderImg, source, arch, workDir string
 // is cached locally as an OCI Image Layout under $DQD_CACHE/runtime/, preserving
 // exact remote compressed layer digests for GHCR cross-repo reuse.
 func ensureRuntimeOCI(c context.Context, builderImg, runtimeRef, arch string, progressOut io.Writer) (string, error) {
-	if isOCILayoutDir(runtimeRef) {
-		return filepath.Abs(runtimeRef)
+	if expanded, err := expandTilde(runtimeRef); err == nil && isOCILayoutDir(expanded) {
+		return filepath.Abs(expanded)
 	}
 	if arch == "" {
 		arch = "amd64"
@@ -270,7 +288,11 @@ func ensureRuntimeOCI(c context.Context, builderImg, runtimeRef, arch string, pr
 // absolute path. Calling this before bind-mounting prevents Docker from ever
 // auto-creating missing host paths.
 func statHostPath(flagName, raw string, wantDir bool) (string, error) {
-	abs, err := filepath.Abs(raw)
+	expanded, err := expandTilde(raw)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", flagName, err)
+	}
+	abs, err := filepath.Abs(expanded)
 	if err != nil {
 		return "", fmt.Errorf("resolve %s %q: %w", flagName, raw, err)
 	}
@@ -380,17 +402,9 @@ func resolveLocalOrCachedKernel(spec string) (dir string, name string, err error
 		return "", "", fmt.Errorf("kernel name or directory path is required")
 	}
 	if isLocalKernelSpec(spec) {
-		p := spec
-		if p == "~" || strings.HasPrefix(p, "~/") {
-			home, herr := os.UserHomeDir()
-			if herr != nil {
-				return "", "", herr
-			}
-			if p == "~" {
-				p = home
-			} else {
-				p = filepath.Join(home, p[2:])
-			}
+		p, err := expandTilde(spec)
+		if err != nil {
+			return "", "", err
 		}
 		abs, err := filepath.Abs(p)
 		if err != nil {

@@ -45,7 +45,7 @@ func TestWriteV2ComposeOverride(t *testing.T) {
 	}
 }
 
-func TestDiskSnapshotSaveRestoreAndReset(t *testing.T) {
+func TestDiskSnapshotSaveRestoreAndWipe(t *testing.T) {
 	stateDir := t.TempDir()
 	rwPath := filepath.Join(stateDir, "dqd-root-rw.qcow2")
 	dataPath := filepath.Join(stateDir, "dqd-data-00.qcow2")
@@ -96,7 +96,7 @@ func TestDiskSnapshotSaveRestoreAndReset(t *testing.T) {
 		t.Fatalf("initrd.img should not have been removed: %v", err)
 	}
 
-	// Wipe disks via reset
+	// Wipe disks via wipeStateDisks
 	removed, err := wipeStateDisks(stateDir)
 	if err != nil {
 		t.Fatalf("wipeStateDisks: %v", err)

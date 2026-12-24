@@ -421,7 +421,25 @@ func TestReviewGuardsHostPathsAtomicCommitAndVmlinuxOverride(t *testing.T) {
 		}
 	}
 
-	// prepareOCIInput must reject explicit local paths / non-OCI directories immediately instead of pulling remotely.
+	// prepareOCIInput and statHostPath expand ~/ cleanly and reject invalid local paths.
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+	tildeFile := filepath.Join(fakeHome, "bzImage")
+	if err := os.WriteFile(tildeFile, []byte("k"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := statHostPath("--kernel-image", "~/bzImage", false); err != nil || got != tildeFile {
+		t.Fatalf("statHostPath(~/bzImage) = (%q, %v), want (%q, nil)", got, err, tildeFile)
+	}
+	tildeOCI := filepath.Join(fakeHome, "my-oci")
+	if err := os.MkdirAll(tildeOCI, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(tildeOCI, "oci-layout"), []byte(`{"imageLayoutVersion":"1.0.0"}`), 0o644)
+	_ = os.WriteFile(filepath.Join(tildeOCI, "index.json"), []byte(`{"schemaVersion":2,"manifests":[]}`), 0o644)
+	if got, err := prepareOCIInput(context.Background(), "unused", "~/my-oci", "amd64", tmp, nil); err != nil || got != tildeOCI {
+		t.Fatalf("prepareOCIInput(~/my-oci) = (%q, %v), want (%q, nil)", got, err, tildeOCI)
+	}
 	if _, err := prepareOCIInput(context.Background(), "unused", "./nonexistent-oci-dir", "amd64", tmp, nil); err == nil || !strings.Contains(err.Error(), "not a valid OCI Image Layout") {
 		t.Fatalf("expected local path error from prepareOCIInput, got: %v", err)
 	}

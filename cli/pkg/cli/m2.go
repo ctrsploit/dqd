@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
+	"github.com/ctrsploit/dqd/cli/pkg/compose"
 	"github.com/ctrsploit/dqd/cli/pkg/docker"
 	"github.com/ctrsploit/dqd/cli/pkg/dqdpaths"
 )
@@ -71,17 +72,9 @@ func resolveKernelSource(c context.Context, raw string, progressOut io.Writer) (
 	}
 
 	if isLocalKernelSpec(raw) {
-		p := raw
-		if p == "~" || strings.HasPrefix(p, "~/") {
-			home, herr := os.UserHomeDir()
-			if herr != nil {
-				return "", "", fmt.Errorf("expand home dir for --kernel %q: %w", raw, herr)
-			}
-			if p == "~" {
-				p = home
-			} else {
-				p = filepath.Join(home, p[2:])
-			}
+		p, herr := expandTilde(raw)
+		if herr != nil {
+			return "", "", fmt.Errorf("--kernel: %w", herr)
 		}
 		abs, aerr := filepath.Abs(p)
 		if aerr != nil {
@@ -565,11 +558,20 @@ func (a *App) snapshotCmd() *cobra.Command {
 			}
 			a.printf("saved snapshot %q for %s in %s (%d disk(s))\n", snapName, envName, time.Since(t0).Round(time.Millisecond), count)
 
-			if !noStart && !noRestart {
-				for _, ctr := range stopped {
-					if err := docker.StartContainer(c, ctr.Name); err != nil {
+			if !noStart && !noRestart && len(stopped) > 0 {
+				if len(res.Env.Services) > 1 {
+					if err := compose.Start(c, compose.Files{Dir: res.Dir}); err != nil {
 						return err
 					}
+				} else {
+					for _, ctr := range stopped {
+						if err := docker.StartContainer(c, ctr.Name); err != nil {
+							return err
+						}
+					}
+				}
+				if st, lerr := loadRuntimeState(stateDir); lerr == nil && st.GDB {
+					a.printGDBHint(envName, res.Env.Project)
 				}
 			}
 			return nil
@@ -619,12 +621,22 @@ func (a *App) snapshotCmd() *cobra.Command {
 			}
 			a.printf("restored snapshot %q for %s in %s (%d disk(s))\n", snapName, envName, time.Since(t0).Round(time.Millisecond), count)
 
-			if !restoreNoStart {
-				for _, ctr := range ctrs {
-					if err := docker.StartContainer(c, ctr.Name); err != nil {
+			if !restoreNoStart && len(ctrs) > 0 {
+				if len(res.Env.Services) > 1 {
+					if err := compose.Start(c, compose.Files{Dir: res.Dir}); err != nil {
 						return err
 					}
-					a.printf("restarted %s (%s)\n", envName, ctr.Name)
+					a.printf("restarted %s (project %s)\n", envName, res.Env.Project)
+				} else {
+					for _, ctr := range ctrs {
+						if err := docker.StartContainer(c, ctr.Name); err != nil {
+							return err
+						}
+						a.printf("restarted %s (%s)\n", envName, ctr.Name)
+					}
+				}
+				if st, lerr := loadRuntimeState(stateDir); lerr == nil && st.GDB {
+					a.printGDBHint(envName, res.Env.Project)
 				}
 			}
 			return nil
