@@ -1,0 +1,21 @@
+{
+  "name": "ubuntu",
+  "description": "Ubuntu (20.04/22.04/24.04+) v2-ready base with virtual kernel, systemd, stub-free systemd-resolved, and OpenSSH",
+  "base_image": "ubuntu:24.04",
+  "package_manager": "apt",
+  "hostname": "ubuntu-v2",
+  "packages": [
+    "linux-image-virtual",
+    "systemd",
+    "systemd-sysv",
+    "udev",
+    "iproute2",
+    "systemd-resolved",
+    "ca-certificates",
+    "openssh-server",
+    "kmod"
+  ],
+  "post_commands": [
+    "echo 'PermitRootLogin yes' >> /etc/ssh/sshd_config"
+  ]
+}

@@ -228,9 +228,11 @@ func writeV2ComposeOverride(outPath string, opts v2UpOverrides) error {
 			env = append(env, "DQD_RESET=1")
 		}
 
+		ports := []string{"127.0.0.1::2222"}
 		svcMap := map[string]any{
 			"volumes":     vols,
 			"environment": env,
+			"ports":       ports,
 		}
 		if (opts.EnableGDB || opts.GDBWait) && (!multiSvc || svcName == primary) {
 			env = append(env, "DQD_GDB=1")
@@ -238,7 +240,7 @@ func writeV2ComposeOverride(outPath string, opts v2UpOverrides) error {
 				env = append(env, "DQD_GDB_WAIT=1")
 			}
 			svcMap["environment"] = env
-			svcMap["ports"] = []string{"127.0.0.1::1234"}
+			svcMap["ports"] = append(ports, "127.0.0.1::1234")
 		}
 		servicesMap[svcName] = svcMap
 	}

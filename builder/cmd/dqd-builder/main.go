@@ -13,6 +13,7 @@ import (
 	"github.com/ctrsploit/dqd/builder/internal/fsstream"
 	"github.com/ctrsploit/dqd/builder/internal/kernel"
 	"github.com/ctrsploit/dqd/builder/internal/oci"
+	"github.com/ctrsploit/dqd/builder/internal/profile"
 	"github.com/ctrsploit/dqd/builder/spec"
 	"io"
 )
@@ -35,6 +36,8 @@ func main() {
 	switch os.Args[1] {
 	case "build":
 		err = runBuild(os.Args[2:])
+	case "prebuild":
+		err = runPrebuild(os.Args[2:])
 	case "kernel-bundle":
 		err = runKernelBundle(os.Args[2:])
 	case "pack-kernel":
@@ -69,6 +72,7 @@ func usage() {
 
 Commands:
   build            Build a base or incremental logical layer v2 bundle from an OCI Image Layout
+  prebuild         Render a declarative pre-build Dockerfile (FR-4.2) for preparing a v2-ready base image
   kernel-bundle    Build or import a standalone Kernel Bundle from .deb/.rpm packages, OCI layout, or local kernel
   pack-kernel      Package a standalone Kernel Bundle into a deterministic FROM-scratch OCI Image Layout
   pack             Assemble a deterministic multi-layer OCI Image Layout from runtime + v2 bundle
@@ -103,6 +107,9 @@ func runBuild(args []string) error {
 		skipInject       bool
 		skipKernel       bool
 		crossLayerW      bool
+		enableAgent      bool
+		agentBin         string
+		readyProbes      stringSliceFlag
 	)
 	fs.StringVar(&ociLayout, "oci-layout", "", "Path to input OCI Image Layout directory (required)")
 	fs.StringVar(&parentOCI, "parent-oci-layout", "", "Optional parent OCI Image Layout for incremental logical layer")
@@ -125,6 +132,9 @@ func runBuild(args []string) error {
 	fs.BoolVar(&skipInject, "skip-inject", false, "Skip static guest config injection")
 	fs.BoolVar(&skipKernel, "skip-kernel", false, "Skip Kernel Bundle extraction (builds rootfs block image only)")
 	fs.BoolVar(&crossLayerW, "cross-layer-whiteouts", false, "Preserve OCI whiteouts as overlayfs 0/0 char devices and opaque xattrs")
+	fs.BoolVar(&enableAgent, "enable-agent", false, "Inject optional zero-dependency static dqd-agent (virtio-serial)")
+	fs.StringVar(&agentBin, "agent-bin", "", "Optional explicit path to static dqd-agent binary (defaults to /dqd/agent/dqd-agent.<arch>)")
+	fs.Var(&readyProbes, "ready-probe", "Repeatable guest readiness probe for dqd-agent (default tcp://127.0.0.1:22)")
 
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -164,6 +174,9 @@ func runBuild(args []string) error {
 		SkipGuestInject:     skipInject,
 		SkipKernelExtract:   skipKernel,
 		CrossLayerWhiteouts: crossLayerW,
+		EnableAgent:         enableAgent,
+		AgentBinaryPath:     agentBin,
+		AgentReadyProbes:    readyProbes,
 	})
 	if err != nil {
 		return err
@@ -604,5 +617,82 @@ func runKernelBundle(args []string) error {
 	}
 	fmt.Printf("kernel_dir=%s version=%s arch=%s modules_format=%s debug_vmlinux=%s meta_sha256=%s\n",
 		res.BundleDir, res.Version, res.Meta.Arch, res.Meta.Artifacts.ModulesFormat, debugVmlinux, res.MetaSHA256)
+	return nil
+}
+
+func runPrebuild(args []string) error {
+	fs := flag.NewFlagSet("prebuild", flag.ContinueOnError)
+	var (
+		listOnly    bool
+		profRef     string
+		baseImage   string
+		hostname    string
+		sshPassword string
+		sshPubKey   string
+		sshPubFile  string
+		outPath     string
+		extraPkgs   stringSliceFlag
+	)
+	fs.BoolVar(&listOnly, "list", false, "List all built-in declarative pre-build profiles")
+	fs.StringVar(&profRef, "profile", "", "Built-in profile name (ubuntu, debian, centos-stream9, fedora, alpine) or JSON file path")
+	fs.StringVar(&baseImage, "base-image", "", "Override upstream base image (e.g. ubuntu:24.04, quay.io/centos/centos:stream9)")
+	fs.StringVar(&hostname, "hostname", "", "Override guest hostname")
+	fs.StringVar(&sshPassword, "ssh-password", "root", "Root SSH password baked into pre-built base image")
+	fs.StringVar(&sshPubKey, "ssh-pubkey", "", "Optional SSH public key string")
+	fs.StringVar(&sshPubFile, "ssh-pubkey-file", "", "Optional path to SSH public key file")
+	fs.Var(&extraPkgs, "extra-pkg", "Repeatable extra distro package to install")
+	fs.StringVar(&outPath, "out-dockerfile", "", "Write rendered Dockerfile to path (defaults to stdout)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	if listOnly {
+		names, err := profile.ListBuiltins()
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
+			p, perr := profile.Load(name)
+			if perr != nil {
+				continue
+			}
+			fmt.Printf("%-16s base=%-30s pm=%-4s %s\n", p.Name, p.BaseImage, p.PackageManager, p.Description)
+		}
+		return nil
+	}
+
+	if sshPubFile != "" {
+		b, err := os.ReadFile(sshPubFile)
+		if err != nil {
+			return fmt.Errorf("read ssh pubkey file: %w", err)
+		}
+		sshPubKey = strings.TrimSpace(string(b))
+	}
+
+	p, err := profile.Load(profRef)
+	if err != nil {
+		return err
+	}
+	rendered, err := profile.RenderDockerfile(p, profile.RenderOptions{
+		BaseImage:     baseImage,
+		Hostname:      hostname,
+		SSHPassword:   sshPassword,
+		SSHPubKey:     sshPubKey,
+		ExtraPackages: extraPkgs,
+	})
+	if err != nil {
+		return err
+	}
+	if outPath == "" {
+		_, err = io.WriteString(os.Stdout, rendered)
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+		return fmt.Errorf("mkdir %s: %w", filepath.Dir(outPath), err)
+	}
+	if err := os.WriteFile(outPath, []byte(rendered), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", outPath, err)
+	}
+	fmt.Printf("profile=%s base_image=%s dockerfile=%s\n", p.Name, p.BaseImage, outPath)
 	return nil
 }

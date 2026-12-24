@@ -141,6 +141,16 @@
         "ready_probes": {
           "type": "array",
           "items": { "$ref": "#/$defs/nonempty_line" }
+        },
+        "agent": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "transport": { "type": "string", "enum": ["virtio-serial"] },
+            "port_name": { "$ref": "#/$defs/identifier" },
+            "tcp_port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+          }
         }
       }
     },

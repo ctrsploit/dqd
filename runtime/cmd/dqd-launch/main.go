@@ -3,12 +3,16 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
 	"syscall"
 
+	"github.com/ctrsploit/dqd/runtime/internal/agentbridge"
 	"github.com/ctrsploit/dqd/runtime/internal/qemu"
 )
 
@@ -76,6 +80,8 @@ func main() {
 		QemuMacAddr1:   os.Getenv("QEMU_MAC_ADDR_1"),
 		QemuSocketIP:   os.Getenv("QEMU_SOCKET_IP"),
 		DisableKVM:     os.Getenv("DQD_NO_KVM") == "1",
+		DisableAgent:   os.Getenv("DQD_NO_AGENT") == "1",
+		AgentToken:     os.Getenv("DQD_AGENT_TOKEN"),
 		ExtraQEMUArgs:  extraArgs,
 	}
 
@@ -96,9 +102,57 @@ func main() {
 		return
 	}
 
-	argv := append([]string{binPath}, prep.Args...)
-	if err := syscall.Exec(binPath, argv, os.Environ()); err != nil {
-		fmt.Fprintf(os.Stderr, "dqd-launch: exec %s: %v\n", binPath, err)
+	// Fast path when dqd-agent is disabled: exec QEMU directly (zero supervisor overhead).
+	if !prep.AgentEnabled {
+		argv := append([]string{binPath}, prep.Args...)
+		if err := syscall.Exec(binPath, argv, os.Environ()); err != nil {
+			fmt.Fprintf(os.Stderr, "dqd-launch: exec %s: %v\n", binPath, err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	// Supervised mode: run virtio-serial <-> TCP agent bridge alongside QEMU child.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	bridge, err := agentbridge.Start(ctx, prep.AgentSocket, fmt.Sprintf(":%d", prep.AgentTCPPort), cfg.AgentToken)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dqd-launch: warn: agent bridge disabled: %v\n", err)
+	} else {
+		defer bridge.Close()
+	}
+
+	cmd := exec.Command(binPath, prep.Args...)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintf(os.Stderr, "dqd-launch: start %s: %v\n", binPath, err)
+		os.Exit(1)
+	}
+
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		for sig := range sigCh {
+			if cmd.Process != nil {
+				_ = cmd.Process.Signal(sig)
+			}
+		}
+	}()
+
+	waitErr := cmd.Wait()
+	signal.Stop(sigCh)
+	close(sigCh)
+	cancel()
+
+	if waitErr != nil {
+		var ee *exec.ExitError
+		if errors.As(waitErr, &ee) {
+			os.Exit(ee.ExitCode())
+		}
+		fmt.Fprintf(os.Stderr, "dqd-launch: %s failed: %v\n", binPath, waitErr)
 		os.Exit(1)
 	}
 }

@@ -1,0 +1,21 @@
+{
+  "name": "debian",
+  "description": "Debian (12/13+) v2-ready base with TARGETARCH cloud kernel, systemd, systemd-resolved, and OpenSSH",
+  "base_image": "debian:12",
+  "package_manager": "apt",
+  "hostname": "debian-v2",
+  "packages": [
+    "linux-image-cloud-${TARGETARCH}",
+    "systemd",
+    "systemd-sysv",
+    "udev",
+    "iproute2",
+    "systemd-resolved",
+    "ca-certificates",
+    "openssh-server",
+    "kmod"
+  ],
+  "post_commands": [
+    "echo 'PermitRootLogin yes' >> /etc/ssh/sshd_config"
+  ]
+}

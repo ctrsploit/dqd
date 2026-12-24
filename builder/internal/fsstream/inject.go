@@ -22,6 +22,11 @@ type GuestInjectConfig struct {
 	Console          string // e.g. "ttyS0" or "ttyAMA0"
 	SSHAuthorizedKey string
 	RootPasswordHash string // optional; if empty root SSH key auth is configured
+
+	// Optional static dqd-agent injection (M6-AC-1).
+	AgentBinary      []byte
+	AgentPortName    string
+	AgentReadyProbes []string
 }
 
 // DetectGuestInit inspects rootfs characteristic files without branching on
@@ -153,6 +158,12 @@ func ApplyGuestDefaults(tree *Tree, layers []LayerOpener, cfg GuestInjectConfig)
 	case InitUpstart:
 		if err := injectUpstartDefaults(tree, console); err != nil {
 			return nil, err
+		}
+	}
+
+	if len(cfg.AgentBinary) > 0 {
+		if err := InjectGuestAgent(tree, initKind, cfg.AgentBinary, cfg.AgentPortName, cfg.AgentReadyProbes); err != nil {
+			return nil, fmt.Errorf("inject dqd-agent: %w", err)
 		}
 	}
 

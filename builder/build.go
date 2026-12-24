@@ -41,6 +41,9 @@ type BuildRequest struct {
 	SkipGuestInject     bool
 	SkipKernelExtract   bool
 	CrossLayerWhiteouts bool
+	EnableAgent         bool
+	AgentBinaryPath     string   // optional explicit path; defaults to /dqd/agent/dqd-agent.<arch>
+	AgentReadyProbes    []string // optional ready probes; defaults to ["tcp://127.0.0.1:22"]
 }
 
 // BuildOutput reports the generated artifacts and validated manifest.
@@ -244,16 +247,50 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 	if img.Arch == spec.ArchARM64 {
 		console = "ttyAMA0"
 	}
+	readyProbes := req.AgentReadyProbes
+	if len(readyProbes) == 0 {
+		readyProbes = []string{"tcp://127.0.0.1:22"}
+	}
 	guestSpec := spec.GuestSpec{
 		Init:        "/sbin/init",
 		Console:     console,
 		SSHPort:     22,
-		ReadyProbes: []string{"tcp://127.0.0.1:22"},
+		ReadyProbes: readyProbes,
+	}
+
+	var agentBytes []byte
+	if req.EnableAgent {
+		agentPath := req.AgentBinaryPath
+		if agentPath == "" {
+			agentPath = filepath.Join("/dqd/agent", fmt.Sprintf("dqd-agent.%s", img.Arch))
+		}
+		var rerr error
+		agentBytes, rerr = os.ReadFile(agentPath)
+		if rerr != nil {
+			return nil, fmt.Errorf("read dqd-agent binary %s: %w", agentPath, rerr)
+		}
+		guestSpec.Agent = &spec.GuestAgentSpec{
+			Enabled:   true,
+			Transport: spec.AgentTransportVirtioSerial,
+			PortName:  spec.DefaultAgentPortName,
+			TCPPort:   spec.DefaultAgentTCPPort,
+		}
 	}
 
 	var buildWarnings []string
 	if isIncremental {
 		guestSpec = parentManifest.Guest
+		if len(req.AgentReadyProbes) > 0 {
+			guestSpec.ReadyProbes = req.AgentReadyProbes
+		}
+		if req.EnableAgent {
+			guestSpec.Agent = &spec.GuestAgentSpec{
+				Enabled:   true,
+				Transport: spec.AgentTransportVirtioSerial,
+				PortName:  spec.DefaultAgentPortName,
+				TCPPort:   spec.DefaultAgentTCPPort,
+			}
+		}
 		if !req.SkipGuestInject {
 			// On delta layers, inherit parent guest config and apply only explicit
 			// delta overrides (plus strip container sentinels if re-introduced).
@@ -280,12 +317,24 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 					return nil, err
 				}
 			}
+			if len(agentBytes) > 0 {
+				initKind, _ := fsstream.DetectGuestInit(tree)
+				if initKind == fsstream.InitGeneric {
+					initKind = fsstream.InitSystemd
+				}
+				if err := fsstream.InjectGuestAgent(tree, initKind, agentBytes, spec.DefaultAgentPortName, guestSpec.ReadyProbes); err != nil {
+					return nil, fmt.Errorf("inject dqd-agent on delta layer: %w", err)
+				}
+			}
 		}
 	} else if !req.SkipGuestInject {
 		injRes, err := fsstream.ApplyGuestDefaults(tree, openers, fsstream.GuestInjectConfig{
 			Hostname:         req.Hostname,
 			Console:          console,
 			SSHAuthorizedKey: req.SSHAuthorizedKey,
+			AgentBinary:      agentBytes,
+			AgentPortName:    spec.DefaultAgentPortName,
+			AgentReadyProbes: guestSpec.ReadyProbes,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("inject guest defaults: %w", err)

@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/ctrsploit/dqd/cli/pkg/agentclient"
 	"github.com/ctrsploit/dqd/cli/pkg/catalog"
 	"github.com/ctrsploit/dqd/cli/pkg/docker"
 	"github.com/ctrsploit/dqd/cli/pkg/sshclient"
@@ -69,6 +72,29 @@ func (a *App) scpCmd() *cobra.Command {
 				return err
 			}
 			e := res.Env
+
+			// Prefer dqd-agent virtio-serial file transfer when available; fall back
+			// silently to SFTP over SSH when agent is disabled or unsupported.
+			if os.Getenv("DQD_NO_AGENT") != "1" {
+				if agentPort := a.liveAgentPort(e); agentPort != "" {
+					acfg := agentclient.Config{
+						Port:  agentPort,
+						Token: os.Getenv("DQD_AGENT_TOKEN"),
+					}
+					var aerr error
+					if upload {
+						aerr = agentclient.Upload(ctx(), acfg, localPath, remotePath, recursive)
+					} else {
+						aerr = agentclient.Download(ctx(), acfg, remotePath, localPath, recursive)
+					}
+					if aerr == nil {
+						return nil
+					}
+					if !errors.Is(aerr, agentclient.ErrUnavailable) {
+						return aerr
+					}
+				}
+			}
 
 			port, err := a.liveSSHPort(envArg, e)
 			if err != nil {
@@ -165,4 +191,22 @@ func (a *App) liveSSHPort(envArg string, e *catalog.Env) (string, error) {
 			envArg, e.Project, a.Identity.Name, startTarget)
 	}
 	return docker.HostPort(ctx(), pick.Name, "22")
+}
+
+// liveAgentPort returns the published host port mapped to container 2222/tcp
+// for dqd-agent, or "" when the container is not running or does not publish it.
+func (a *App) liveAgentPort(e *catalog.Env) string {
+	byProject, err := docker.RunningByProject(ctx())
+	if err != nil {
+		return ""
+	}
+	pick, _ := a.pickRunningContainer(byProject, e)
+	if pick == nil {
+		return ""
+	}
+	port, err := docker.HostPort(ctx(), pick.Name, "2222")
+	if err != nil {
+		return ""
+	}
+	return port
 }

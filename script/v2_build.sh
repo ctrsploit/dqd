@@ -24,12 +24,29 @@ detect_host_arch() {
 
 REGISTRY="${REGISTRY:-ghcr.io}"
 NAMESPACE="${NAMESPACE:-ctrsploit}"
+DQD_V2_RUNTIME_NAMESPACE="${DQD_V2_RUNTIME_NAMESPACE:-ctrsploit}"
 SIZE="${SIZE:-10G}"
 PUSH_RETRIES="${PUSH_RETRIES:-3}"
 PUSH_RETRY_DELAY="${PUSH_RETRY_DELAY:-10}"
 DQD_BUILDER_IMAGE="${DQD_BUILDER_IMAGE:-dqd-builder:local}"
-DQD_V2_RUNTIME_IMAGE="${DQD_V2_RUNTIME_IMAGE:-${REGISTRY}/${NAMESPACE}/dqd:ctr_v2.0.3}"
+DQD_V2_RUNTIME_IMAGE="${DQD_V2_RUNTIME_IMAGE:-${REGISTRY}/${DQD_V2_RUNTIME_NAMESPACE}/dqd:ctr_v2.0.4}"
 DQD_V2_PLAIN_HTTP="${DQD_V2_PLAIN_HTTP:-}"
+
+# Resolve a referenced environment directory (V2_PARENT_ENV, V2_KERNEL_ENV,
+# V2_SHARED_DATA_ENV): check CURDIR first (using NAMESPACE), then fall back to
+# TOOLCHAIN_ABS (using DQD_V2_RUNTIME_NAMESPACE) so sibling derivative repos
+# (TOOLCHAIN_DIR != CURDIR) can inherit upstream bases or kernels directly.
+resolve_ref_env() {
+    local rel="$1"
+    if [[ -d "${rel}" ]]; then
+        printf '%s\t%s\n' "$(cd "${rel}" && pwd)" "${NAMESPACE}"
+    elif [[ -d "${TOOLCHAIN_ABS}/${rel}" ]]; then
+        printf '%s\t%s\n' "$(cd "${TOOLCHAIN_ABS}/${rel}" && pwd)" "${DQD_V2_RUNTIME_NAMESPACE}"
+    else
+        echo "v2_build.sh: referenced env ${rel} not found under ${PWD} or ${TOOLCHAIN_ABS}" >&2
+        exit 1
+    fi
+}
 
 read_env_key() {
     local file="$1"
@@ -174,7 +191,7 @@ cmd_vm() {
     fi
     ctr_ref="${REGISTRY}/${NAMESPACE}/${image}:ctr_${ctr_version:-${version}}"
 
-    local parent_env shared_data_env kernel_env layer_id storage_mode fmt data_mounts seeded_size_mb hostname ssh_pubkey_file kernel_bundle rw_size_mb
+    local parent_env shared_data_env kernel_env layer_id storage_mode fmt data_mounts seeded_size_mb hostname ssh_pubkey_file kernel_bundle rw_size_mb enable_agent ready_probes
     parent_env="${V2_PARENT_ENV:-$(read_env_key "${ENV_FILE}" V2_PARENT_ENV)}"
     shared_data_env="${V2_SHARED_DATA_ENV:-$(read_env_key "${ENV_FILE}" V2_SHARED_DATA_ENV)}"
     kernel_env="${V2_KERNEL_ENV:-$(read_env_key "${ENV_FILE}" V2_KERNEL_ENV)}"
@@ -186,6 +203,8 @@ cmd_vm() {
     hostname="${V2_HOSTNAME:-$(read_env_key "${ENV_FILE}" V2_HOSTNAME)}"
     ssh_pubkey_file="${V2_SSH_PUBKEY_FILE:-$(read_env_key "${ENV_FILE}" V2_SSH_PUBKEY_FILE)}"
     kernel_bundle="${V2_KERNEL_BUNDLE:-$(read_env_key "${ENV_FILE}" V2_KERNEL_BUNDLE)}"
+    enable_agent="${V2_ENABLE_AGENT:-$(read_env_key "${ENV_FILE}" V2_ENABLE_AGENT)}"
+    ready_probes="${V2_READY_PROBES:-$(read_env_key "${ENV_FILE}" V2_READY_PROBES)}"
     rw_size_mb="$(parse_size_mb "${SIZE}")"
 
     local bundle_dir="${ENV_ABS}/.v2-bundle"
@@ -216,8 +235,8 @@ cmd_vm() {
     )
 
     if [[ -n "${parent_env}" ]]; then
-        local parent_abs
-        parent_abs="$(cd "${parent_env}" && pwd)"
+        local parent_abs p_ns
+        IFS=$'\t' read -r parent_abs p_ns <<< "$(resolve_ref_env "${parent_env}")"
         local p_image p_version p_ctr_version p_ctr_ref p_dqd_ref
         p_image="$(read_env_key "${parent_abs}/.env" IMAGE)"
         p_version="$(read_env_key "${parent_abs}/.env" VERSION)"
@@ -226,8 +245,8 @@ cmd_vm() {
             echo "v2_build.sh: parent ${parent_env}/.env missing IMAGE or VERSION" >&2
             exit 1
         fi
-        p_ctr_ref="${REGISTRY}/${NAMESPACE}/${p_image}:ctr_${p_ctr_version:-${p_version}}"
-        p_dqd_ref="${REGISTRY}/${NAMESPACE}/${p_image}:${p_version}"
+        p_ctr_ref="${REGISTRY}/${p_ns}/${p_image}:ctr_${p_ctr_version:-${p_version}}"
+        p_dqd_ref="${REGISTRY}/${p_ns}/${p_image}:${p_version}"
 
         local parent_oci_dir="${work_dir}/parent-ctr-oci"
         echo "[v2] exporting parent ${p_ctr_ref} for layer slicing (arch=${V2_ARCH})"
@@ -282,8 +301,8 @@ cmd_vm() {
     fi
 
     if [[ -n "${shared_data_env}" ]]; then
-        local sd_abs sd_bundle_dir
-        sd_abs="$(cd "${shared_data_env}" && pwd)"
+        local sd_abs sd_ns sd_bundle_dir
+        IFS=$'\t' read -r sd_abs sd_ns <<< "$(resolve_ref_env "${shared_data_env}")"
         sd_bundle_dir="${sd_abs}/.v2-bundle"
         if [[ -f "${sd_bundle_dir}/vm-manifest.json" ]]; then
             echo "[v2] reusing local shared seeded data bundle ${sd_bundle_dir}"
@@ -295,7 +314,7 @@ cmd_vm() {
                 echo "v2_build.sh: shared data env ${shared_data_env}/.env missing IMAGE or VERSION" >&2
                 exit 1
             fi
-            sd_dqd_ref="${REGISTRY}/${NAMESPACE}/${sd_image}:${sd_version}"
+            sd_dqd_ref="${REGISTRY}/${sd_ns}/${sd_image}:${sd_version}"
             sd_bundle_dir="${work_dir}/shared-data-bundle"
             mkdir -p "${sd_bundle_dir}"
             echo "[v2] extracting shared seeded data bundle from ${sd_dqd_ref}"
@@ -316,8 +335,8 @@ cmd_vm() {
     fi
 
     if [[ -z "${kernel_bundle}" && -n "${kernel_env}" ]]; then
-        local k_abs k_meta k_dir_rel
-        k_abs="$(cd "${kernel_env}" && pwd)"
+        local k_abs k_ns k_meta k_dir_rel
+        IFS=$'\t' read -r k_abs k_ns <<< "$(resolve_ref_env "${kernel_env}")"
         if [[ -f "${k_abs}/.v2-bundle/vm-manifest.json" ]] && command -v jq >/dev/null 2>&1; then
             k_dir_rel="$(jq -r '.kernel.dir // empty' "${k_abs}/.v2-bundle/vm-manifest.json")"
             if [[ -n "${k_dir_rel}" && -f "${k_abs}/.v2-bundle/${k_dir_rel}/kernel-meta.json" ]]; then
@@ -340,7 +359,7 @@ cmd_vm() {
                 echo "v2_build.sh: kernel env ${kernel_env}/.env missing IMAGE or VERSION" >&2
                 exit 1
             fi
-            k_dqd_ref="${REGISTRY}/${NAMESPACE}/${k_image}:${k_version}"
+            k_dqd_ref="${REGISTRY}/${k_ns}/${k_image}:${k_version}"
             k_root="${work_dir}/kernel-env-root"
             mkdir -p "${k_root}"
             echo "[v2] extracting kernel bundle from ${k_dqd_ref}"
@@ -394,6 +413,16 @@ cmd_vm() {
             [[ -n "${dm}" ]] || continue
             build_args+=(--data-mount "${dm}")
         done
+    fi
+    if [[ "${enable_agent}" == "1" || "${enable_agent}" == "true" ]]; then
+        build_args+=(--enable-agent)
+        if [[ -n "${ready_probes}" ]]; then
+            local rp
+            for rp in ${ready_probes//,/ }; do
+                [[ -n "${rp}" ]] || continue
+                build_args+=(--ready-probe "${rp}")
+            done
+        fi
     fi
 
     echo "[v2] building rootless offline bundle for ${ENV_DIR} (layer=${layer_id})"
@@ -511,27 +540,27 @@ cmd_push_dqd() {
         fi
     fi
     if [[ -n "${kernel_env}" ]]; then
-        local k_abs k_image
-        k_abs="$(cd "${kernel_env}" && pwd)"
+        local k_abs k_ns k_image
+        IFS=$'\t' read -r k_abs k_ns <<< "$(resolve_ref_env "${kernel_env}")"
         k_image="$(read_env_key "${k_abs}/.env" IMAGE)"
         if [[ -n "${k_image}" ]]; then
-            mount_flags=(--mount-from "${NAMESPACE}/${k_image}" "${mount_flags[@]}")
+            mount_flags=(--mount-from "${k_ns}/${k_image}" "${mount_flags[@]}")
         fi
     fi
     if [[ -n "${shared_data_env}" ]]; then
-        local sd_abs sd_image
-        sd_abs="$(cd "${shared_data_env}" && pwd)"
+        local sd_abs sd_ns sd_image
+        IFS=$'\t' read -r sd_abs sd_ns <<< "$(resolve_ref_env "${shared_data_env}")"
         sd_image="$(read_env_key "${sd_abs}/.env" IMAGE)"
         if [[ -n "${sd_image}" ]]; then
-            mount_flags=(--mount-from "${NAMESPACE}/${sd_image}" "${mount_flags[@]}")
+            mount_flags=(--mount-from "${sd_ns}/${sd_image}" "${mount_flags[@]}")
         fi
     fi
     if [[ -n "${parent_env}" ]]; then
-        local parent_abs p_image
-        parent_abs="$(cd "${parent_env}" && pwd)"
+        local parent_abs p_ns p_image
+        IFS=$'\t' read -r parent_abs p_ns <<< "$(resolve_ref_env "${parent_env}")"
         p_image="$(read_env_key "${parent_abs}/.env" IMAGE)"
         if [[ -n "${p_image}" ]]; then
-            mount_flags=(--mount-from "${NAMESPACE}/${p_image}" "${mount_flags[@]}")
+            mount_flags=(--mount-from "${p_ns}/${p_image}" "${mount_flags[@]}")
         fi
     fi
 

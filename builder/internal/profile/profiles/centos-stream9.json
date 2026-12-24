@@ -1,0 +1,22 @@
+{
+  "name": "centos-stream9",
+  "description": "CentOS Stream 9 v2-ready base with kernel-core/modules, systemd, NetworkManager, and OpenSSH",
+  "base_image": "quay.io/centos/centos:stream9",
+  "package_manager": "dnf",
+  "hostname": "centos-stream9-v2",
+  "packages": [
+    "kernel-core",
+    "kernel-modules",
+    "systemd",
+    "systemd-udev",
+    "NetworkManager",
+    "iproute",
+    "openssh-server",
+    "openssh-clients",
+    "ca-certificates"
+  ],
+  "post_commands": [
+    "ssh-keygen -A",
+    "mkdir -p /etc/ssh/sshd_config.d && echo 'PermitRootLogin yes' > /etc/ssh/sshd_config.d/90-prebuild.conf"
+  ]
+}

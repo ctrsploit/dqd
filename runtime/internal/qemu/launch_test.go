@@ -334,3 +334,92 @@ func TestPrepareMultiNodeSeededDataAndDualNet(t *testing.T) {
 	}
 }
 
+func TestPrepareAgentChannelCapabilityGated(t *testing.T) {
+	makeFixture := func(virtioSerial bool) string {
+		bundleDir := t.TempDir()
+		kver := "6.8.0-163-generic"
+		kdir := filepath.Join(bundleDir, "kernel", kver)
+		vmlinuzSHA := shaFile(t, filepath.Join(kdir, "vmlinuz"), []byte("FAKE-VMLINUZ"))
+		layerSHA := shaFile(t, filepath.Join(bundleDir, "layers", "00-base.erofs"), []byte("FAKE-EROFS"))
+		_ = shaFile(t, filepath.Join(bundleDir, "initramfs", "micro-initramfs.amd64.cpio.gz"), []byte("FAKE-INITRD"))
+
+		km := &spec.KernelMeta{
+			SchemaVersion: spec.CurrentSchemaVersion,
+			Arch:          spec.ArchAMD64,
+			Version:       kver,
+			KernelRelease: spec.KernelRelease{Major: 6, Minor: 8, Patch: 0},
+			Artifacts:     spec.KernelArtifacts{Image: "vmlinuz", ImageSHA256: vmlinuzSHA},
+			Capabilities: spec.KernelCapabilities{
+				FS:     spec.FSCapabilities{EROFS: true, EROFSProfile: spec.EROFSProfile54LZ4HC, OverlayFS: true, Ext4: true},
+				Virtio: spec.VirtioCapabilities{Blk: true, Serial: virtioSerial},
+			},
+		}
+		kmBytes, _ := spec.MarshalKernelMeta(km)
+		metaSHA := shaFile(t, filepath.Join(kdir, "kernel-meta.json"), kmBytes)
+
+		m := &spec.VMManifest{
+			SchemaVersion: spec.CurrentSchemaVersion,
+			Arch:          spec.ArchAMD64,
+			StorageMode:   spec.StorageModeLayeredOverlay,
+			Kernel:        spec.KernelRef{Version: kver, Dir: "kernel/" + kver, MetaSHA256: metaSHA},
+			RootfsLayers: []spec.RootfsLayer{{
+				ID: "00-base", Serial: "dqd-layer-00", Path: "layers/00-base.erofs",
+				Format: spec.FormatEROFS, SizeBytes: 10, SHA256: layerSHA,
+			}},
+			RWDisk: spec.RWDisk{Serial: spec.RWDiskSerial, SizeMB: 32, Format: spec.FormatQCOW2},
+			Guest: spec.GuestSpec{
+				Init:    "/sbin/init",
+				Console: "ttyS0",
+				SSHPort: 22,
+				Agent: &spec.GuestAgentSpec{
+					Enabled:   true,
+					Transport: spec.AgentTransportVirtioSerial,
+					PortName:  spec.DefaultAgentPortName,
+					TCPPort:   spec.DefaultAgentTCPPort,
+				},
+			},
+			Provenance: spec.Provenance{SourceImageDigest: layerSHA},
+		}
+		mBytes, err := spec.MarshalManifest(m)
+		if err != nil {
+			t.Fatalf("MarshalManifest: %v", err)
+		}
+		manifestPath := filepath.Join(bundleDir, "vm-manifest.json")
+		_ = os.WriteFile(manifestPath, mBytes, 0o644)
+		return manifestPath
+	}
+
+	// 1. Kernel supports virtio-serial -> agent enabled and virtserialport attached.
+	prepOK, err := Prepare(LaunchConfig{ManifestPath: makeFixture(true), WorkDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("Prepare(serial=true): %v", err)
+	}
+	if !prepOK.AgentEnabled || prepOK.AgentTCPPort != 2222 || prepOK.AgentSocket == "" {
+		t.Fatalf("expected agent enabled on :2222, got %+v", prepOK)
+	}
+	cmdStr := prepOK.FormatCommandLine()
+	for _, want := range []string{"-device virtio-serial-pci", "virtserialport,chardev=dqd_agent,name=org.ctrsploit.dqd.agent"} {
+		if !strings.Contains(cmdStr, want) {
+			t.Fatalf("expected %q in QEMU args:\n%s", want, cmdStr)
+		}
+	}
+
+	// 2. Kernel lacks virtio-serial -> agent gracefully disabled (SSH fallback).
+	prepNoSerial, err := Prepare(LaunchConfig{ManifestPath: makeFixture(false), WorkDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("Prepare(serial=false): %v", err)
+	}
+	if prepNoSerial.AgentEnabled || strings.Contains(prepNoSerial.FormatCommandLine(), "virtio-serial-pci") {
+		t.Fatalf("agent must disable cleanly when kernel lacks virtio-serial: %+v", prepNoSerial)
+	}
+
+	// 3. Explicit DisableAgent -> disabled.
+	prepDisabled, err := Prepare(LaunchConfig{ManifestPath: makeFixture(true), WorkDir: t.TempDir(), DisableAgent: true})
+	if err != nil {
+		t.Fatalf("Prepare(DisableAgent): %v", err)
+	}
+	if prepDisabled.AgentEnabled {
+		t.Fatalf("expected agent disabled when DisableAgent=true")
+	}
+}
+

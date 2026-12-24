@@ -121,12 +121,30 @@ type DataMount struct {
 	BaseSHA256 string        `json:"base_sha256,omitempty"`
 }
 
+// GuestAgentTransport identifies the host<->guest communication transport for dqd-agent.
+type GuestAgentTransport string
+
+const (
+	AgentTransportVirtioSerial GuestAgentTransport = "virtio-serial"
+	DefaultAgentPortName                           = "org.ctrsploit.dqd.agent"
+	DefaultAgentTCPPort                            = 2222
+)
+
+// GuestAgentSpec configures the optional zero-dependency static dqd-agent.
+type GuestAgentSpec struct {
+	Enabled   bool                `json:"enabled"`
+	Transport GuestAgentTransport `json:"transport,omitempty"`
+	PortName  string              `json:"port_name,omitempty"`
+	TCPPort   int                 `json:"tcp_port,omitempty"`
+}
+
 // GuestSpec describes how the guest OS boots and signals readiness.
 type GuestSpec struct {
-	Init        string   `json:"init"`
-	Console     string   `json:"console"`
-	SSHPort     int      `json:"ssh_port"`
-	ReadyProbes []string `json:"ready_probes,omitempty"`
+	Init        string          `json:"init"`
+	Console     string          `json:"console"`
+	SSHPort     int             `json:"ssh_port"`
+	ReadyProbes []string        `json:"ready_probes,omitempty"`
+	Agent       *GuestAgentSpec `json:"agent,omitempty"`
 }
 
 // Provenance records build inputs and explicit build-time filesystem mutations.
@@ -320,6 +338,17 @@ func ValidateManifest(m *VMManifest) error {
 		addErr(fmt.Errorf("guest.ssh_port must be in 1..65535, got %d", m.Guest.SSHPort))
 	}
 	addErr(validateCmdlineArgs("guest.ready_probes", m.Guest.ReadyProbes))
+	if m.Guest.Agent != nil && m.Guest.Agent.Enabled {
+		if m.Guest.Agent.Transport != "" && m.Guest.Agent.Transport != AgentTransportVirtioSerial {
+			addErr(fmt.Errorf("guest.agent.transport must be %q, got %q", AgentTransportVirtioSerial, m.Guest.Agent.Transport))
+		}
+		if m.Guest.Agent.PortName != "" {
+			addErr(validateIdentifier("guest.agent.port_name", m.Guest.Agent.PortName))
+		}
+		if m.Guest.Agent.TCPPort != 0 && (m.Guest.Agent.TCPPort < 1 || m.Guest.Agent.TCPPort > 65535) {
+			addErr(fmt.Errorf("guest.agent.tcp_port must be in 1..65535, got %d", m.Guest.Agent.TCPPort))
+		}
+	}
 
 	// Provenance
 	addErr(validateSHA256("provenance.source_image_digest", m.Provenance.SourceImageDigest))
