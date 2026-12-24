@@ -164,6 +164,10 @@ func ExtractFromTreeWithOptions(
 	imgArtifactName := "vmlinuz"
 	if arch == spec.ArchARM64 {
 		imgArtifactName = "Image"
+		imgBytes, err = normalizeARM64KernelImage(ctx, imgBytes)
+		if err != nil {
+			return nil, fmt.Errorf("normalize arm64 kernel image %q: %w", imgRelPath, err)
+		}
 	}
 	imgOutPath := filepath.Join(outBundleDir, imgArtifactName)
 	if err := os.WriteFile(imgOutPath, imgBytes, 0o644); err != nil {
@@ -489,11 +493,13 @@ func discoverKernelImage(tree *fsstream.Tree, kver, modRoot string) (string, err
 		"boot/vmlinuz-" + kver,
 		modRoot + "/vmlinuz", // CentOS Stream 9 / Fedora kernel-core
 		"boot/Image-" + kver,
+		"boot/Image-" + kver + ".gz",
 		"boot/vmlinux-" + kver,
 		"boot/vmlinuz-virt", // Alpine linux-virt
 		"boot/vmlinuz-lts",  // Alpine linux-lts
 		"boot/vmlinuz",
 		"boot/Image",
+		"boot/Image.gz",
 	}
 	for _, c := range directCandidates {
 		resolved := tree.ResolveSymlink(c)
@@ -501,10 +507,10 @@ func discoverKernelImage(tree *fsstream.Tree, kver, modRoot string) (string, err
 			return resolved, nil
 		}
 	}
-	// Fallback: any boot/vmlinuz* regular file.
+	// Fallback: any boot/vmlinuz* or boot/Image* regular file.
 	var fallback []string
 	for p, n := range tree.Nodes {
-		if strings.HasPrefix(p, "boot/vmlinuz") && n.Group != nil && n.Group.Payload != nil && n.Group.Payload.Size > 0 {
+		if (strings.HasPrefix(p, "boot/vmlinuz") || strings.HasPrefix(p, "boot/Image")) && n.Group != nil && n.Group.Payload != nil && n.Group.Payload.Size > 0 {
 			fallback = append(fallback, p)
 		}
 	}

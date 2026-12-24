@@ -227,11 +227,13 @@ func runPack(args []string) error {
 	fs := flag.NewFlagSet("pack", flag.ContinueOnError)
 	var (
 		runtimeOCI     string
+		runtimeArch    string
 		bundleDir      string
 		outOCI         string
 		dockerLoadRefs stringSliceFlag
 	)
 	fs.StringVar(&runtimeOCI, "runtime-oci", "", "Path to dqd-runtime-v2 OCI Image Layout (required)")
+	fs.StringVar(&runtimeArch, "runtime-arch", "", "Target container runtime architecture (amd64 or arm64; defaults to guest arch if present in runtime-oci, else runtime-oci arch)")
 	fs.StringVar(&bundleDir, "bundle", "", "Path to v2 bundle directory (required)")
 	fs.StringVar(&outOCI, "out-oci", "", "Output OCI Image Layout directory (required)")
 	fs.Var(&dockerLoadRefs, "docker-load-ref", "Repeatable RepoTag to emit Docker-load compatible manifest.json")
@@ -240,6 +242,7 @@ func runPack(args []string) error {
 	}
 	res, err := oci.Pack(oci.PackRequest{
 		RuntimeOCIDir:  runtimeOCI,
+		RuntimeArch:    spec.Arch(runtimeArch),
 		BundleDir:      bundleDir,
 		OutOCIDir:      outOCI,
 		DockerLoadRefs: dockerLoadRefs,
@@ -247,7 +250,7 @@ func runPack(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("packed=%s manifest=%s arch=%s layers=%d\n", res.OutOCIDir, res.ManifestDigest, res.Arch, len(res.Layers))
+	fmt.Printf("packed=%s manifest=%s arch=%s guest_arch=%s layers=%d\n", res.OutOCIDir, res.ManifestDigest, res.Arch, res.GuestArch, len(res.Layers))
 	for _, l := range res.Layers {
 		fmt.Printf("  %-24s size=%-10d digest=%s\n", l.Role, l.SizeBytes, l.Digest)
 	}

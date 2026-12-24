@@ -675,3 +675,124 @@ func TestPackSharedSeededDataPrefixBeforeNodeDelta(t *testing.T) {
 		t.Fatalf("expected node delta at index 5, got master=%q worker=%q", resMaster.Layers[5].Role, resWorker.Layers[5].Role)
 	}
 }
+
+func TestPackCrossArchARM64GuestOnAMD64Runtime(t *testing.T) {
+	rtAMD64 := t.TempDir()
+	WriteTestLayout(t, rtAMD64, spec.ArchAMD64, [][]byte{makeSingleFileTar(t, "usr/local/bin/dqd-launch", "LAUNCH-AMD64")}, true)
+
+	rtARM64 := t.TempDir()
+	WriteTestLayout(t, rtARM64, spec.ArchARM64, [][]byte{makeSingleFileTar(t, "usr/local/bin/dqd-launch", "LAUNCH-ARM64")}, true)
+
+	// Construct a valid arm64 guest bundle (Image + ttyAMA0).
+	bundleDir := t.TempDir()
+	writeHash := func(rel, body string) (string, int64) {
+		full := filepath.Join(bundleDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", full, err)
+		}
+		sum := sha256.Sum256([]byte(body))
+		return "sha256:" + hex.EncodeToString(sum[:]), int64(len(body))
+	}
+	kver := "6.8.0-163-generic"
+	imgSHA, _ := writeHash("kernel/"+kver+"/Image", "UNCOMPRESSED-ARM64-IMAGE")
+	bootSHA, _ := writeHash("kernel/"+kver+"/boot-modules.cpio.gz", "ARM64-BOOT-MODS")
+	modsSHA, _ := writeHash("kernel/"+kver+"/modules.img", "ARM64-MODULES-IMG")
+	layerSHA, layerSz := writeHash("layers/00-ubuntu.erofs", "ARM64-ROOTFS-EROFS")
+
+	km := &spec.KernelMeta{
+		SchemaVersion: spec.CurrentSchemaVersion,
+		Arch:          spec.ArchARM64,
+		Version:       kver,
+		KernelRelease: spec.KernelRelease{Major: 6, Minor: 8, Patch: 0},
+		Artifacts: spec.KernelArtifacts{
+			Image:             "Image",
+			ImageSHA256:       imgSHA,
+			BootModules:       "boot-modules.cpio.gz",
+			BootModulesSHA256: bootSHA,
+			ModulesImg:        "modules.img",
+			ModulesImgSHA256:  modsSHA,
+			ModulesFormat:     spec.FormatEROFS,
+		},
+		Capabilities: spec.KernelCapabilities{
+			FS:     spec.FSCapabilities{EROFS: true, EROFSProfile: spec.EROFSProfile54LZ4HC, OverlayFS: true, Ext4: true},
+			Virtio: spec.VirtioCapabilities{Blk: true, Serial: true},
+		},
+	}
+	kmBytes, err := spec.MarshalKernelMeta(km)
+	if err != nil {
+		t.Fatalf("MarshalKernelMeta: %v", err)
+	}
+	metaSHA, _ := writeHash("kernel/"+kver+"/kernel-meta.json", string(kmBytes))
+
+	m := &spec.VMManifest{
+		SchemaVersion: spec.CurrentSchemaVersion,
+		Arch:          spec.ArchARM64,
+		StorageMode:   spec.StorageModeLayeredOverlay,
+		Kernel:        spec.KernelRef{Version: kver, Dir: "kernel/" + kver, MetaSHA256: metaSHA},
+		RootfsLayers: []spec.RootfsLayer{{
+			ID:        "00-ubuntu-24.04",
+			Serial:    spec.LayerSerial(0),
+			Path:      "layers/00-ubuntu.erofs",
+			Format:    spec.FormatEROFS,
+			SizeBytes: layerSz,
+			SHA256:    layerSHA,
+		}},
+		RWDisk:     spec.RWDisk{Serial: spec.RWDiskSerial, SizeMB: 10240, Format: spec.FormatQCOW2},
+		Guest:      spec.GuestSpec{Init: "/sbin/init", Console: "ttyAMA0", SSHPort: 22},
+		Provenance: spec.Provenance{SourceImageDigest: metaSHA},
+	}
+	mBytes, err := spec.MarshalManifest(m)
+	if err != nil {
+		t.Fatalf("MarshalManifest: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(bundleDir, "vm-manifest.json"), mBytes, 0o644); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+
+	// 1. Cross-arch pack: arm64 guest bundle on amd64 runtime (auto fallback when RuntimeArch is empty).
+	outCross := t.TempDir()
+	resCross, err := Pack(PackRequest{RuntimeOCIDir: rtAMD64, BundleDir: bundleDir, OutOCIDir: outCross})
+	if err != nil {
+		t.Fatalf("Pack cross-arch (auto): %v", err)
+	}
+	if resCross.Arch != spec.ArchAMD64 || resCross.GuestArch != spec.ArchARM64 {
+		t.Fatalf("got arch=%s guest_arch=%s, want arch=amd64 guest_arch=arm64", resCross.Arch, resCross.GuestArch)
+	}
+	layoutCross, err := OpenLayout(outCross)
+	if err != nil {
+		t.Fatalf("OpenLayout cross: %v", err)
+	}
+	imgCross, err := layoutCross.ResolveImage(spec.ArchAMD64)
+	if err != nil {
+		t.Fatalf("ResolveImage(amd64) on cross-arch packed OCI: %v", err)
+	}
+	if imgCross.Arch != spec.ArchAMD64 {
+		t.Fatalf("packed OCI arch=%s, want amd64", imgCross.Arch)
+	}
+
+	// 2. Native pack: same arm64 guest bundle on arm64 runtime.
+	outNative := t.TempDir()
+	resNative, err := Pack(PackRequest{
+		RuntimeOCIDir: rtARM64,
+		RuntimeArch:   spec.ArchARM64,
+		BundleDir:     bundleDir,
+		OutOCIDir:     outNative,
+	})
+	if err != nil {
+		t.Fatalf("Pack native arm64: %v", err)
+	}
+	if resNative.Arch != spec.ArchARM64 || resNative.GuestArch != spec.ArchARM64 {
+		t.Fatalf("got native arch=%s guest_arch=%s, want arm64/arm64", resNative.Arch, resNative.GuestArch)
+	}
+
+	// All guest layers (rootfs, kernel, manifest) must keep identical digests across amd64 & arm64 runtimes.
+	for i := 1; i < len(resCross.Layers); i++ {
+		if resCross.Layers[i].Digest != resNative.Layers[i].Digest {
+			t.Fatalf("guest layer %s digest differs across runtimes: cross=%s native=%s",
+				resCross.Layers[i].Role, resCross.Layers[i].Digest, resNative.Layers[i].Digest)
+		}
+	}
+}

@@ -119,6 +119,18 @@ func ImportLocal(ctx context.Context, req LocalImportRequest) (*ExtractResult, e
 		arch = spec.ArchAMD64
 	}
 
+	var arm64ImageBytes []byte
+	if arch == spec.ArchARM64 {
+		rawImg, err := os.ReadFile(req.KernelImagePath)
+		if err != nil {
+			return nil, fmt.Errorf("read arm64 kernel image: %w", err)
+		}
+		arm64ImageBytes, err = normalizeARM64KernelImage(ctx, rawImg)
+		if err != nil {
+			return nil, fmt.Errorf("normalize arm64 kernel image: %w", err)
+		}
+	}
+
 	kver := strings.TrimSpace(req.Version)
 	if kver == "" && req.ModulesDir != "" {
 		base := filepath.Base(filepath.Clean(req.ModulesDir))
@@ -127,7 +139,11 @@ func ImportLocal(ctx context.Context, req LocalImportRequest) (*ExtractResult, e
 		}
 	}
 	if kver == "" {
-		if detected, err := detectBzImageVersion(req.KernelImagePath); err == nil && detected != "" {
+		if arch == spec.ArchARM64 {
+			if detected, err := detectARM64ImageVersion(arm64ImageBytes); err == nil && detected != "" {
+				kver = detected
+			}
+		} else if detected, err := detectBzImageVersion(req.KernelImagePath); err == nil && detected != "" {
 			kver = detected
 		}
 	}
@@ -143,15 +159,26 @@ func ImportLocal(ctx context.Context, req LocalImportRequest) (*ExtractResult, e
 		return nil, fmt.Errorf("mkdir kernel bundle dir: %w", err)
 	}
 
-	// Copy kernel image streamingly and compute its SHA256.
+	// Install kernel image (normalized uncompressed Image on arm64) and compute its SHA256.
 	imgArtifactName := "vmlinuz"
 	if arch == spec.ArchARM64 {
 		imgArtifactName = "Image"
 	}
 	imgOutPath := filepath.Join(req.OutBundleDir, imgArtifactName)
-	imgSHA, err := copyFileDigest(req.KernelImagePath, imgOutPath)
-	if err != nil {
-		return nil, fmt.Errorf("install kernel image: %w", err)
+	var imgSHA string
+	if arch == spec.ArchARM64 {
+		if err := os.WriteFile(imgOutPath, arm64ImageBytes, 0o644); err != nil {
+			return nil, fmt.Errorf("write arm64 kernel image: %w", err)
+		}
+		_, imgSHA, err = disk.FileDigest(imgOutPath)
+		if err != nil {
+			return nil, fmt.Errorf("hash arm64 kernel image: %w", err)
+		}
+	} else {
+		imgSHA, err = copyFileDigest(req.KernelImagePath, imgOutPath)
+		if err != nil {
+			return nil, fmt.Errorf("install kernel image: %w", err)
+		}
 	}
 
 	var cfgData []byte

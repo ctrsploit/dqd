@@ -1,5 +1,5 @@
 {
-  "commit": "e5fa10ad5b7676d3c7adf7ff622021c275568817",
+  "commit": "74c1685b3f28c64bb6847431cc360357b5de6ef9",
   "envs": [
     {
       "path": "bubblewrap/v0.13.1",
@@ -3626,12 +3626,12 @@
       "path": "dqd/v2",
       "has_compose": false,
       "env_image": "dqd",
-      "env_version": "v2.0.2",
+      "env_version": "v2.0.3",
       "ssh_user": "root",
       "ssh_password": "root",
       "project": "v2",
       "skip_ssh_config": true,
-      "compose_hash": "sha256:e90894d03b7a0f65b1a52ba51049fb7aeaa5a0427b4eebf7c80c6dadabb23241"
+      "compose_hash": "sha256:29f24bea3cc9b3de35abde41c49d6eea7313c1a8f180a8d41e2d9b8243e9b0a5"
     },
     {
       "path": "fedora/45",
