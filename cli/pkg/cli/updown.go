@@ -143,11 +143,40 @@ func (a *App) upCmd() *cobra.Command {
 	return cmd
 }
 
-// downCmd stops an environment.
+// stopCmd stops an environment's containers without removing them or deleting
+// writable disk state, so it can be resumed later via `dqd up` and remains
+// visible in `dqd ps -a`.
+func (a *App) stopCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:               "stop <env>",
+		Short:             "Stop an environment while preserving containers and disk state",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: a.envCompletion,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			res, err := a.Resolver.Resolve(args[0])
+			if err != nil {
+				return err
+			}
+			if !res.Env.HasCompose {
+				return fmt.Errorf("missing compose file: %s/docker-compose.yml", args[0])
+			}
+			if err := compose.Stop(ctx(), compose.Files{Dir: res.Dir}); err != nil {
+				return err
+			}
+			a.printf("stopped %s (project %s)\n", args[0], res.Env.Project)
+			a.printf("resume: %s up %s  (destroy: %s down %s)\n", a.Identity.Name, args[0], a.Identity.Name, args[0])
+			return nil
+		},
+	}
+}
+
+// downCmd stops and removes an environment, and destroys its active writable
+// disk state (matching v1 `docker compose down` destroy semantics while
+// preserving explicitly saved named snapshots under snapshots/).
 func (a *App) downCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:               "down <env>",
-		Short:             "Stop and remove an environment (docker compose down)",
+		Short:             "Stop, remove an environment, and destroy its active writable disk state",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: a.envCompletion,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -159,7 +188,15 @@ func (a *App) downCmd() *cobra.Command {
 				return fmt.Errorf("missing compose file: %s/docker-compose.yml", args[0])
 			}
 			// parity with bin/dqd: down uses the base compose file only
-			return compose.Down(ctx(), compose.Files{Dir: res.Dir})
+			if err := compose.Down(ctx(), compose.Files{Dir: res.Dir}); err != nil {
+				return err
+			}
+			if stateDir, serr := dqdpaths.StateDir(res.Env.Project); serr == nil {
+				if _, werr := wipeActiveState(stateDir); werr != nil {
+					return fmt.Errorf("clean active state for %s: %w", args[0], werr)
+				}
+			}
+			return nil
 		},
 	}
 }

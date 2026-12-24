@@ -135,6 +135,7 @@ func Execute(id Identity) int {
 		app.resetCmd(),
 		app.snapshotCmd(),
 		app.psCmd(),
+		app.stopCmd(),
 		app.downCmd(),
 		app.updateCmd(),
 		app.versionCmd(),

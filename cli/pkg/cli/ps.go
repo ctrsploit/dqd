@@ -16,9 +16,10 @@ import (
 func (a *App) psCmd() *cobra.Command {
 	var all bool
 	cmd := &cobra.Command{
-		Use:   "ps [prefix]",
-		Short: "Show running dqd environments",
-		Args:  cobra.MaximumNArgs(1),
+		Use:               "ps [prefix]",
+		Short:             "Show running dqd environments (use -a to include stopped)",
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: a.envCompletion,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prefix := ""
 			if len(args) == 1 {
@@ -40,6 +41,9 @@ func (a *App) psCmd() *cobra.Command {
 					continue
 				}
 				anyMatched = true
+				if shown[e.Project] {
+					continue
+				}
 				envContainers := containersForProject(containers, e.Project)
 				if len(envContainers) == 0 {
 					continue
@@ -51,12 +55,16 @@ func (a *App) psCmd() *cobra.Command {
 				return fmt.Errorf("no matching environments for prefix %q", prefix)
 			}
 			if len(shown) == 0 {
-				a.printf("No running dqd environments.\n")
+				if all {
+					a.printf("No dqd environments.\n")
+				} else {
+					a.printf("No running dqd environments.\n")
+				}
 			}
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&all, "all", false, "include stopped containers")
+	cmd.Flags().BoolVarP(&all, "all", "a", false, "include stopped containers")
 	return cmd
 }
 

@@ -277,3 +277,95 @@ func TestPickRunningContainerClusterMemberFallback(t *testing.T) {
 		t.Fatalf("worker pick = (%+v, %q), want (k8s-cluster-worker-1, k8s/cluster)", got, cluster)
 	}
 }
+
+func TestWipeActiveStatePreservesSnapshotsAndPrunesEmptyDirs(t *testing.T) {
+	// Case 1: multi-node state dir WITH saved snapshot -> active files & empty
+	// service subdirs removed, snapshots/ preserved.
+	stateWithSnap := filepath.Join(t.TempDir(), "k8s-cluster")
+	masterDir := filepath.Join(stateWithSnap, "master")
+	workerDir := filepath.Join(stateWithSnap, "worker")
+	snapDir := filepath.Join(stateWithSnap, "snapshots", "clean", "master")
+	for _, d := range []string{masterDir, workerDir, snapDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{
+		filepath.Join(stateWithSnap, "override.yml"),
+		filepath.Join(stateWithSnap, "runtime-state.json"),
+		filepath.Join(masterDir, "dqd-root-rw.qcow2"),
+		filepath.Join(masterDir, "dqd-data-00.qcow2"),
+		filepath.Join(masterDir, "initrd.img"),
+		filepath.Join(masterDir, "seed.img"),
+		filepath.Join(masterDir, "network-config"),
+		filepath.Join(workerDir, "dqd-root-rw.qcow2"),
+		filepath.Join(workerDir, "dqd-data-01.qcow2"),
+		filepath.Join(snapDir, "dqd-root-rw.qcow2"),
+	} {
+		if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	removed, err := wipeActiveState(stateWithSnap)
+	if err != nil {
+		t.Fatalf("wipeActiveState(with snap): %v", err)
+	}
+	if removed != 9 {
+		t.Fatalf("removed %d files, want 9", removed)
+	}
+	for _, gone := range []string{
+		filepath.Join(stateWithSnap, "override.yml"),
+		filepath.Join(stateWithSnap, "runtime-state.json"),
+		masterDir,
+		workerDir,
+	} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Fatalf("expected %s to be removed, stat err=%v", gone, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(snapDir, "dqd-root-rw.qcow2")); err != nil {
+		t.Fatalf("expected snapshot file to survive down cleanup: %v", err)
+	}
+
+	// Case 2: single-node state dir WITHOUT snapshots -> stateDir itself pruned.
+	stateNoSnap := filepath.Join(t.TempDir(), "docker-29-4-1")
+	if err := os.MkdirAll(stateNoSnap, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"override.yml", "runtime-state.json", "dqd-root-rw.qcow2", "initrd.img"} {
+		if err := os.WriteFile(filepath.Join(stateNoSnap, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removed, err = wipeActiveState(stateNoSnap)
+	if err != nil {
+		t.Fatalf("wipeActiveState(no snap): %v", err)
+	}
+	if removed != 4 {
+		t.Fatalf("removed %d files, want 4", removed)
+	}
+	if _, err := os.Stat(stateNoSnap); !os.IsNotExist(err) {
+		t.Fatalf("expected empty stateDir %s to be pruned, stat err=%v", stateNoSnap, err)
+	}
+}
+
+func TestPsShortFlagAndStopCommand(t *testing.T) {
+	app := &App{}
+	ps := app.psCmd()
+	f := ps.Flags().Lookup("all")
+	if f == nil || f.Shorthand != "a" {
+		t.Fatalf("ps --all flag = %+v, want shorthand -a", f)
+	}
+	if err := ps.ParseFlags([]string{"-a"}); err != nil {
+		t.Fatalf("ps -a ParseFlags: %v", err)
+	}
+	if f.Value.String() != "true" {
+		t.Fatalf("ps -a value = %q, want true", f.Value.String())
+	}
+
+	stop := app.stopCmd()
+	if stop.Use != "stop <env>" {
+		t.Fatalf("stop.Use = %q, want %q", stop.Use, "stop <env>")
+	}
+}
