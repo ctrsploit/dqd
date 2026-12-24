@@ -331,6 +331,70 @@ func wipeStateDisks(stateDir string) (int, error) {
 	return total, nil
 }
 
+func isEphemeralStateFile(name string) bool {
+	if isStateDiskFile(name) {
+		return true
+	}
+	switch name {
+	case "initrd.img", "seed.img", "network-config", "override.yml", "runtime-state.json":
+		return true
+	}
+	return false
+}
+
+// wipeActiveState destroys active writable disks and ephemeral runtime/compose
+// artifacts created under stateDir (and per-service subdirs), while preserving
+// explicitly saved snapshots under stateDir/snapshots/. Empty service subdirs
+// and an empty stateDir are pruned afterward.
+func wipeActiveState(stateDir string) (int, error) {
+	cleanDir := func(dir string) (int, error) {
+		entries, err := os.ReadDir(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		removed := 0
+		for _, e := range entries {
+			if e.IsDir() || !isEphemeralStateFile(e.Name()) {
+				continue
+			}
+			if err := os.Remove(filepath.Join(dir, e.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return removed, err
+			}
+			removed++
+		}
+		return removed, nil
+	}
+
+	entries, err := os.ReadDir(stateDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	total, err := cleanDir(stateDir)
+	if err != nil {
+		return total, err
+	}
+	for _, e := range entries {
+		if !e.IsDir() || e.Name() == "snapshots" {
+			continue
+		}
+		subDir := filepath.Join(stateDir, e.Name())
+		n, err := cleanDir(subDir)
+		total += n
+		if err != nil {
+			return total, err
+		}
+		_ = os.Remove(subDir) // prune if empty; ignores non-empty
+	}
+	_ = os.Remove(stateDir) // prune if empty (keeps dir when snapshots/ remains)
+	return total, nil
+}
+
 func listStateDiskFiles(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
