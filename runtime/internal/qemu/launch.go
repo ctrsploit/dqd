@@ -349,11 +349,18 @@ func buildQEMUArgs(
 	}
 
 	// Enable KVM only when target matches host arch and /dev/kvm is accessible;
-	// cross-arch VMs automatically fall back to TCG (-cpu max).
+	// cross-arch VMs automatically fall back to TCG. On arm64 TCG, enable
+	// pauth-impdef=on so ARMv8.3+ Pointer Authentication avoids slow software
+	// QARMA emulation, and attach virtio-rng-pci for fast guest entropy.
 	if !cfg.DisableKVM && runtime.GOARCH == string(m.Arch) && kvmAvailable() {
 		args = append(args, "-enable-kvm", "-cpu", "host")
+	} else if m.Arch == spec.ArchARM64 {
+		args = append(args, "-cpu", "max,pauth-impdef=on")
 	} else {
 		args = append(args, "-cpu", "max")
+	}
+	if m.Arch == spec.ArchARM64 {
+		args = append(args, "-device", "virtio-rng-pci")
 	}
 
 	// Attach writable disk (dqd-root-rw).

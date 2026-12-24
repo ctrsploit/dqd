@@ -17,8 +17,9 @@ PUSH_RETRIES ?= 3
 PUSH_RETRY_DELAY ?= 10
 BUILDER ?= v1
 V2_ARCH ?= amd64
+V2_RUNTIME_ARCH ?=
 DQD_BUILDER_IMAGE ?= dqd-builder:local
-DQD_V2_RUNTIME_IMAGE ?= $(REGISTRY)/$(NAMESPACE)/dqd:ctr_v2.0.2
+DQD_V2_RUNTIME_IMAGE ?= $(REGISTRY)/$(NAMESPACE)/dqd:ctr_v2.0.3
 
 # ------------------------------------------------------------------------------
 # Toolchain location
@@ -249,7 +250,7 @@ dqd: env
 	$(time_begin)
 	@if [ "$(BUILDER)" = "v2" ]; then \
 	    TOOLCHAIN_DIR="$(TOOLCHAIN_DIR)" REGISTRY="$(REGISTRY)" NAMESPACE="$(NAMESPACE)" \
-	    IMAGE="$(IMAGE)" VERSION="$(VERSION)" V2_ARCH="$(V2_ARCH)" \
+	    IMAGE="$(IMAGE)" VERSION="$(VERSION)" V2_ARCH="$(V2_ARCH)" V2_RUNTIME_ARCH="$(V2_RUNTIME_ARCH)" \
 	    DQD_BUILDER_IMAGE="$(DQD_BUILDER_IMAGE)" DQD_V2_RUNTIME_IMAGE="$(DQD_V2_RUNTIME_IMAGE)" \
 	    bash $(TOOLCHAIN_DIR)/script/v2_build.sh dqd "$(ENV)"; \
 	else \
@@ -270,7 +271,7 @@ push-dqd: env
 	$(time_begin)
 	@if [ "$(BUILDER)" = "v2" ]; then \
 	    TOOLCHAIN_DIR="$(TOOLCHAIN_DIR)" REGISTRY="$(REGISTRY)" NAMESPACE="$(NAMESPACE)" \
-	    IMAGE="$(IMAGE)" VERSION="$(VERSION)" V2_ARCH="$(V2_ARCH)" \
+	    IMAGE="$(IMAGE)" VERSION="$(VERSION)" V2_ARCH="$(V2_ARCH)" V2_RUNTIME_ARCH="$(V2_RUNTIME_ARCH)" \
 	    DQD_BUILDER_IMAGE="$(DQD_BUILDER_IMAGE)" DQD_V2_RUNTIME_IMAGE="$(DQD_V2_RUNTIME_IMAGE)" \
 	    PUSH_RETRIES="$(PUSH_RETRIES)" PUSH_RETRY_DELAY="$(PUSH_RETRY_DELAY)" \
 	    bash $(TOOLCHAIN_DIR)/script/v2_build.sh push-dqd "$(ENV)"; \

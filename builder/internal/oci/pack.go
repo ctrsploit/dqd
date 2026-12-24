@@ -21,10 +21,11 @@ import (
 
 // PackRequest configures deterministic OCI Image Layout assembly for a v2 bundle.
 type PackRequest struct {
-	RuntimeOCIDir  string   // OCI Image Layout of dqd-runtime-v2 (shared Layer 0..R-1)
-	BundleDir      string   // v2 bundle directory containing vm-manifest.json, layers/, kernel/, optional data/
-	OutOCIDir      string   // output OCI Image Layout directory
-	DockerLoadRefs []string // optional RepoTags to emit a Docker-save manifest.json for `docker load`
+	RuntimeOCIDir  string    // OCI Image Layout of dqd-runtime-v2 (shared Layer 0..R-1)
+	RuntimeArch    spec.Arch // optional container runtime arch (defaults to guest arch if present, else runtime-oci arch)
+	BundleDir      string    // v2 bundle directory containing vm-manifest.json, layers/, kernel/, optional data/
+	OutOCIDir      string    // output OCI Image Layout directory
+	DockerLoadRefs []string  // optional RepoTags to emit a Docker-save manifest.json for `docker load`
 }
 
 // PackedLayerInfo records a single layer in the assembled OCI image.
@@ -40,7 +41,8 @@ type PackResult struct {
 	OutOCIDir      string
 	ManifestDigest string
 	ConfigDigest   string
-	Arch           spec.Arch
+	Arch           spec.Arch // container runtime architecture (OCI platform arch)
+	GuestArch      spec.Arch // guest VM architecture from vm-manifest.json
 	Layers         []PackedLayerInfo
 }
 
@@ -117,9 +119,22 @@ func Pack(req PackRequest) (*PackResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open runtime oci layout: %w", err)
 	}
-	rtImg, err := rtLayout.ResolveImage(m.Arch)
-	if err != nil {
-		return nil, fmt.Errorf("resolve runtime image (%s): %w", m.Arch, err)
+	var rtImg *Image
+	if req.RuntimeArch != "" {
+		rtImg, err = rtLayout.ResolveImage(req.RuntimeArch)
+		if err != nil {
+			return nil, fmt.Errorf("resolve runtime image (%s): %w", req.RuntimeArch, err)
+		}
+	} else {
+		rtImg, err = rtLayout.ResolveImage(m.Arch)
+		if err != nil {
+			// Allow cross-arch container packing (e.g. arm64 guest bundle packed
+			// onto an amd64 multi-arch dqd/v2 runtime hosting qemu-system-aarch64).
+			rtImg, err = rtLayout.ResolveImage("")
+			if err != nil {
+				return nil, fmt.Errorf("resolve runtime image (guest=%s): %w", m.Arch, err)
+			}
+		}
 	}
 	rtCfgBytes, err := rtLayout.ReadBlob(rtImg.ConfigDigest)
 	if err != nil {
@@ -300,9 +315,11 @@ func Pack(req PackRequest) (*PackResult, error) {
 	}
 
 	// Build deterministic OCI image config inheriting runtime settings.
+	// Container OCI Architecture tracks the host runtime binary arch (rtImg.Arch),
+	// while vm-manifest.json preserves the guest VM arch (m.Arch).
 	cfg := fullImageConfig{
 		Created:      "1970-01-01T00:00:00Z",
-		Architecture: string(m.Arch),
+		Architecture: string(rtImg.Arch),
 		OS:           "linux",
 		Config:       rtCfg.Config,
 	}
@@ -354,7 +371,7 @@ func Pack(req PackRequest) (*PackResult, error) {
 				Size:      mfSize,
 				Platform: &Platform{
 					OS:           "linux",
-					Architecture: string(m.Arch),
+					Architecture: string(rtImg.Arch),
 				},
 				Annotations: map[string]string{
 					"org.opencontainers.image.ref.name": "latest",
@@ -402,7 +419,8 @@ func Pack(req PackRequest) (*PackResult, error) {
 		OutOCIDir:      req.OutOCIDir,
 		ManifestDigest: mfDigest,
 		ConfigDigest:   cfgDigest,
-		Arch:           m.Arch,
+		Arch:           rtImg.Arch,
+		GuestArch:      m.Arch,
 		Layers:         packedInfo,
 	}, nil
 }
@@ -799,6 +817,7 @@ func PackKernel(req PackKernelRequest) (*PackResult, error) {
 		ManifestDigest: mfDigest,
 		ConfigDigest:   cfgDigest,
 		Arch:           k.Arch,
+		GuestArch:      k.Arch,
 		Layers:         packedInfo,
 	}, nil
 }

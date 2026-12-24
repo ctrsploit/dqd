@@ -1,20 +1,29 @@
-# Unprivileged rootless v2 builder image (M1.1-AC-1 / M1.1-AC-2).
+# Unprivileged rootless v2 builder image (amd64/arm64 cross-build capable).
 # Build context: dqd repository root.
-FROM golang:1.23-alpine AS go-builder
+FROM --platform=$BUILDPLATFORM golang:1.23-alpine AS go-builder
 
+ARG TARGETARCH
 WORKDIR /src
 COPY builder/ ./builder/
 COPY runtime/ ./runtime/
 
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+RUN TARGET_GOARCH="${TARGETARCH:-$(go env GOARCH)}" && \
+    CGO_ENABLED=0 GOOS=linux \
+        go build -C /src/builder -ldflags='-s -w' -o /tmp/dqd-builder-host ./cmd/dqd-builder && \
+    CGO_ENABLED=0 GOOS=linux GOARCH="${TARGET_GOARCH}" \
         go build -C /src/builder -ldflags='-s -w' -o /out/dqd-builder ./cmd/dqd-builder && \
     CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
         go build -C /src/runtime -ldflags='-s -w' -o /out/dqd-init.amd64 ./cmd/dqd-init && \
-    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+        go build -C /src/runtime -ldflags='-s -w' -o /out/dqd-init.arm64 ./cmd/dqd-init && \
+    CGO_ENABLED=0 GOOS=linux GOARCH="${TARGET_GOARCH}" \
         go build -C /src/runtime -ldflags='-s -w' -o /out/dqd-launch ./cmd/dqd-launch && \
-    /out/dqd-builder pack-initramfs \
+    /tmp/dqd-builder-host pack-initramfs \
         --init-bin /out/dqd-init.amd64 \
-        --out /out/micro-initramfs.amd64.cpio.gz
+        --out /out/micro-initramfs.amd64.cpio.gz && \
+    /tmp/dqd-builder-host pack-initramfs \
+        --init-bin /out/dqd-init.arm64 \
+        --out /out/micro-initramfs.arm64.cpio.gz
 
 FROM alpine:3.21 AS c-builder
 
@@ -30,6 +39,7 @@ RUN apk add --no-cache \
         kmod \
         zstd \
         xz \
+        lz4 \
         e2fsprogs \
         libarchive \
         qemu-img && \
@@ -38,6 +48,7 @@ RUN apk add --no-cache \
 COPY --from=go-builder /out/dqd-builder /usr/local/bin/dqd-builder
 COPY --from=go-builder /out/dqd-launch /usr/local/bin/dqd-launch
 COPY --from=go-builder /out/micro-initramfs.amd64.cpio.gz /dqd/initramfs/micro-initramfs.amd64.cpio.gz
+COPY --from=go-builder /out/micro-initramfs.arm64.cpio.gz /dqd/initramfs/micro-initramfs.arm64.cpio.gz
 COPY --from=c-builder /out/dqd-tar2ext4 /usr/local/bin/dqd-tar2ext4
 
 USER 1000:1000

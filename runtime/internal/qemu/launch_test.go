@@ -225,8 +225,10 @@ func TestPrepareCrossArchDisablesKVM(t *testing.T) {
 		t.Fatalf("got binary %q, want qemu-system-aarch64", prep.Binary)
 	}
 	cmdStr := prep.FormatCommandLine()
-	if !strings.Contains(cmdStr, "-M virt") || !strings.Contains(cmdStr, "-cpu max") {
-		t.Fatalf("expected arm64 virt/max args:\n%s", cmdStr)
+	for _, want := range []string{"-M virt", "-cpu max,pauth-impdef=on", "-device virtio-rng-pci", "console=ttyAMA0"} {
+		if !strings.Contains(cmdStr, want) {
+			t.Fatalf("expected %q in arm64 args:\n%s", want, cmdStr)
+		}
 	}
 	if strings.Contains(cmdStr, "-enable-kvm") || strings.Contains(cmdStr, "-cpu host") {
 		t.Fatalf("cross-arch arm64 launch on amd64 must not enable KVM:\n%s", cmdStr)

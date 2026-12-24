@@ -14,14 +14,21 @@ TOOLCHAIN_ABS="$(cd "${TOOLCHAIN_DIR}" && pwd)"
 ENV_ABS="$(cd "${ENV_DIR}" && pwd)"
 ENV_FILE="${ENV_ABS}/.env"
 
+detect_host_arch() {
+    case "$(uname -m)" in
+        x86_64|amd64) echo "amd64" ;;
+        aarch64|arm64) echo "arm64" ;;
+        *) echo "amd64" ;;
+    esac
+}
+
 REGISTRY="${REGISTRY:-ghcr.io}"
 NAMESPACE="${NAMESPACE:-ctrsploit}"
-V2_ARCH="${V2_ARCH:-amd64}"
 SIZE="${SIZE:-10G}"
 PUSH_RETRIES="${PUSH_RETRIES:-3}"
 PUSH_RETRY_DELAY="${PUSH_RETRY_DELAY:-10}"
 DQD_BUILDER_IMAGE="${DQD_BUILDER_IMAGE:-dqd-builder:local}"
-DQD_V2_RUNTIME_IMAGE="${DQD_V2_RUNTIME_IMAGE:-${REGISTRY}/${NAMESPACE}/dqd:ctr_v2.0.2}"
+DQD_V2_RUNTIME_IMAGE="${DQD_V2_RUNTIME_IMAGE:-${REGISTRY}/${NAMESPACE}/dqd:ctr_v2.0.3}"
 DQD_V2_PLAIN_HTTP="${DQD_V2_PLAIN_HTTP:-}"
 
 read_env_key() {
@@ -32,6 +39,10 @@ read_env_key() {
     fi
     sed -n "s/^${key}=//p" "${file}" | head -n1 | tr -d '"' | tr -d '\r'
 }
+
+V2_ARCH="${V2_ARCH:-$(read_env_key "${ENV_FILE}" V2_ARCH)}"
+V2_ARCH="${V2_ARCH:-amd64}"
+V2_RUNTIME_ARCH="${V2_RUNTIME_ARCH:-$(detect_host_arch)}"
 
 parse_size_mb() {
     local raw="${1:-10G}"
@@ -104,11 +115,18 @@ run_builder_container() {
 export_docker_image_oci() {
     local ref="$1"
     local out_dir="$2"
+    local platform_arch="${3:-}"
 
     rm -rf "${out_dir}"
     mkdir -p "${out_dir}"
-    if ! docker image inspect "${ref}" >/dev/null 2>&1; then
-        docker pull "${ref}"
+    local local_arch
+    local_arch="$(docker image inspect --format '{{.Architecture}}' "${ref}" 2>/dev/null || true)"
+    if [[ -z "${local_arch}" || ( -n "${platform_arch}" && "${local_arch}" != "${platform_arch}" ) ]]; then
+        if [[ -n "${platform_arch}" ]]; then
+            docker pull --platform "linux/${platform_arch}" "${ref}"
+        else
+            docker pull "${ref}"
+        fi
     fi
     docker save "${ref}" | tar -C "${out_dir}" -xf -
     if [[ ! -f "${out_dir}/oci-layout" ]]; then
@@ -180,8 +198,8 @@ cmd_vm() {
 
     ensure_builder_image
 
-    echo "[v2] exporting ${ctr_ref} to OCI layout"
-    export_docker_image_oci "${ctr_ref}" "${ctr_oci_dir}"
+    echo "[v2] exporting ${ctr_ref} to OCI layout (arch=${V2_ARCH})"
+    export_docker_image_oci "${ctr_ref}" "${ctr_oci_dir}" "${V2_ARCH}"
 
     local docker_mounts=(
         -v "${ctr_oci_dir}:/in-oci:ro"
@@ -212,8 +230,8 @@ cmd_vm() {
         p_dqd_ref="${REGISTRY}/${NAMESPACE}/${p_image}:${p_version}"
 
         local parent_oci_dir="${work_dir}/parent-ctr-oci"
-        echo "[v2] exporting parent ${p_ctr_ref} for layer slicing"
-        export_docker_image_oci "${p_ctr_ref}" "${parent_oci_dir}"
+        echo "[v2] exporting parent ${p_ctr_ref} for layer slicing (arch=${V2_ARCH})"
+        export_docker_image_oci "${p_ctr_ref}" "${parent_oci_dir}" "${V2_ARCH}"
 
         local parent_bundle_dir="${parent_abs}/.v2-bundle"
         if [[ -f "${parent_bundle_dir}/vm-manifest.json" ]]; then
@@ -418,7 +436,9 @@ cmd_dqd() {
 
     # Prefer pulling remote runtime OCI layout verbatim so packed runtime layers
     # preserve exact registry blob digests for zero-upload cross-repo mounting.
-    local pull_args=(pull --ref "${DQD_V2_RUNTIME_IMAGE}" --out-oci /out-rt --arch "${V2_ARCH}")
+    # Use V2_RUNTIME_ARCH (container host arch) rather than V2_ARCH (guest VM arch)
+    # so cross-arch builds (e.g. arm64 guest on amd64 host) pull the matching runtime.
+    local pull_args=(pull --ref "${DQD_V2_RUNTIME_IMAGE}" --out-oci /out-rt --arch "${V2_RUNTIME_ARCH}")
     if is_local_registry; then
         pull_args+=(--plain-http)
     fi
@@ -427,16 +447,16 @@ cmd_dqd() {
 
     local pull_err=""
     if pull_err="$(run_builder_container net "${auth_args[@]}" -v "${runtime_oci}:/out-rt" -- "${pull_args[@]}" 2>&1)"; then
-        echo "[v2] pulled runtime OCI layout verbatim from ${DQD_V2_RUNTIME_IMAGE}"
+        echo "[v2] pulled runtime OCI layout verbatim from ${DQD_V2_RUNTIME_IMAGE} (runtime_arch=${V2_RUNTIME_ARCH})"
     else
         echo "[v2] remote runtime ${DQD_V2_RUNTIME_IMAGE} pull failed (${pull_err}); using local runtime image" >&2
         if ! docker image inspect "${DQD_V2_RUNTIME_IMAGE}" >/dev/null 2>&1; then
             docker build -f "${TOOLCHAIN_ABS}/dqd/v2/Dockerfile" -t "${DQD_V2_RUNTIME_IMAGE}" "${TOOLCHAIN_ABS}"
         fi
-        export_docker_image_oci "${DQD_V2_RUNTIME_IMAGE}" "${runtime_oci}"
+        export_docker_image_oci "${DQD_V2_RUNTIME_IMAGE}" "${runtime_oci}" "${V2_RUNTIME_ARCH}"
     fi
 
-    echo "[v2] packing deterministic multi-layer OCI image for ${dqd_version}"
+    echo "[v2] packing deterministic multi-layer OCI image for ${dqd_version} (guest_arch=${V2_ARCH}, runtime_arch=${V2_RUNTIME_ARCH})"
     run_builder_container offline \
         -v "${runtime_oci}:/rt-oci:ro" \
         -v "${bundle_dir}:/bundle:ro" \
@@ -444,6 +464,7 @@ cmd_dqd() {
         -- \
         pack \
         --runtime-oci /rt-oci \
+        --runtime-arch "${V2_RUNTIME_ARCH}" \
         --bundle /bundle \
         --out-oci /out-oci \
         --docker-load-ref "${dqd_version}" \
@@ -532,7 +553,7 @@ cmd_push_dqd() {
             push \
             --oci-layout /in-oci \
             --ref "${ref}" \
-            --arch "${V2_ARCH}" \
+            --arch "${V2_RUNTIME_ARCH}" \
             "${plain_flags[@]}" \
             "${mount_flags[@]}"; do
             if [[ "${attempt}" -ge "${PUSH_RETRIES}" ]]; then
