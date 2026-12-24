@@ -11,11 +11,31 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
+	"sync"
 )
+
+// runOutput executes `docker args...` and includes stderr detail when the
+// command exits non-zero (instead of an opaque "exit status 1").
+func runOutput(ctx context.Context, args ...string) ([]byte, error) {
+	out, err := exec.CommandContext(ctx, "docker", args...).Output()
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			msg := strings.TrimSpace(string(ee.Stderr))
+			if msg != "" {
+				return nil, fmt.Errorf("%w: %s", err, msg)
+			}
+		}
+		return nil, err
+	}
+	return out, nil
+}
 
 // Labels used by docker compose on every container it manages.
 const (
@@ -52,7 +72,7 @@ func PS(ctx context.Context, all bool) ([]Container, error) {
 	if all {
 		args = append(args, "-a")
 	}
-	out, err := exec.CommandContext(ctx, "docker", args...).Output()
+	out, err := runOutput(ctx, args...)
 	if err != nil {
 		return nil, fmt.Errorf("docker ps: %w", err)
 	}
@@ -105,7 +125,7 @@ func RunningByProject(ctx context.Context) (map[string][]Container, error) {
 // HostPort returns the actual published host port for a container's
 // containerPort, e.g. PortOf("dqd-vm-1", "22") -> "24040".
 func HostPort(ctx context.Context, container, containerPort string) (string, error) {
-	out, err := exec.CommandContext(ctx, "docker", "port", container, containerPort).Output()
+	out, err := runOutput(ctx, "port", container, containerPort)
 	if err != nil {
 		return "", fmt.Errorf("docker port %s %s: %w", container, containerPort, err)
 	}
@@ -192,7 +212,7 @@ func CopyFrom(ctx context.Context, container, srcPath, dstPath string) error {
 // ReadFile reads a single file from a container via `docker cp <ctr>:<path> -`
 // without requiring any shell or helper binaries inside the container.
 func ReadFile(ctx context.Context, container, srcPath string) ([]byte, error) {
-	out, err := exec.CommandContext(ctx, "docker", "cp", container+":"+srcPath, "-").Output()
+	out, err := runOutput(ctx, "cp", container+":"+srcPath, "-")
 	if err != nil {
 		return nil, fmt.Errorf("docker cp %s:%s -: %w", container, srcPath, err)
 	}
@@ -214,7 +234,7 @@ func ReadFile(ctx context.Context, container, srcPath string) ([]byte, error) {
 // ImageID returns the local Docker image ID (sha256:...) for ref, or an error
 // if the image is not present in the local Docker daemon.
 func ImageID(ctx context.Context, ref string) (string, error) {
-	out, err := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", ref).Output()
+	out, err := runOutput(ctx, "image", "inspect", "--format", "{{.Id}}", ref)
 	if err != nil {
 		return "", fmt.Errorf("docker image inspect %s: %w", ref, err)
 	}
@@ -259,6 +279,104 @@ func CreateContainer(ctx context.Context, ref string) (string, error) {
 func RemoveContainer(ctx context.Context, container string) error {
 	if out, err := exec.CommandContext(ctx, "docker", "rm", "-f", container).CombinedOutput(); err != nil {
 		return fmt.Errorf("docker rm -f %s: %w (%s)", container, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// Logs streams container logs (QEMU serial console and runtime output).
+func Logs(ctx context.Context, container string, follow bool, tail string, stdout, stderr io.Writer) error {
+	args := []string{"logs"}
+	if follow {
+		args = append(args, "-f")
+	}
+	if strings.TrimSpace(tail) != "" {
+		args = append(args, "--tail", strings.TrimSpace(tail))
+	}
+	args = append(args, container)
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return fmt.Errorf("docker logs %s: %w", container, err)
+	}
+	return nil
+}
+
+// BindMount describes one host-to-container bind mount for RunBuilder.
+type BindMount struct {
+	HostPath      string
+	ContainerPath string
+	ReadOnly      bool
+}
+
+// BuilderRunOpts configures a hardened unprivileged `dqd-builder` container invocation.
+type BuilderRunOpts struct {
+	Image   string
+	Offline bool // when true, sets --network=none
+	Mounts  []BindMount
+	Args    []string
+	Stdout  io.Writer
+	Stderr  io.Writer
+}
+
+var (
+	rootlessOnce   sync.Once
+	rootlessDaemon bool
+)
+
+func isRootlessDocker(ctx context.Context) bool {
+	rootlessOnce.Do(func() {
+		out, err := exec.CommandContext(ctx, "docker", "info", "--format", "{{json .SecurityOptions}}").Output()
+		if err == nil && strings.Contains(string(out), "rootless") {
+			rootlessDaemon = true
+		}
+	})
+	return rootlessDaemon
+}
+
+// RunBuilder runs a hardened unprivileged dqd-builder container with dropped
+// capabilities, no-new-privileges, host-UID mapping (so output files are owned
+// by the invoking user), and optional --network=none isolation.
+func RunBuilder(ctx context.Context, opts BuilderRunOpts) error {
+	args := []string{
+		"run", "--rm",
+		"--cap-drop=ALL",
+		"--security-opt=no-new-privileges",
+	}
+	if opts.Offline {
+		args = append(args, "--network=none")
+	}
+	if isRootlessDocker(ctx) {
+		args = append(args, "--user", "0:0")
+	} else {
+		args = append(args, "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()))
+	}
+	for _, m := range opts.Mounts {
+		if !strings.Contains(m.HostPath, ",") && !strings.Contains(m.ContainerPath, ",") {
+			spec := fmt.Sprintf("type=bind,src=%s,dst=%s", m.HostPath, m.ContainerPath)
+			if m.ReadOnly {
+				spec += ",readonly"
+			}
+			args = append(args, "--mount", spec)
+			continue
+		}
+		mode := "rw"
+		if m.ReadOnly {
+			mode = "ro"
+		}
+		args = append(args, "-v", fmt.Sprintf("%s:%s:%s", m.HostPath, m.ContainerPath, mode))
+	}
+	args = append(args, opts.Image)
+	args = append(args, opts.Args...)
+
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.Stdout = opts.Stdout
+	cmd.Stderr = opts.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("dqd-builder container failed: %w", err)
 	}
 	return nil
 }

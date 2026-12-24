@@ -8,6 +8,7 @@
 package sshclient
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -16,6 +17,25 @@ import (
 
 	"golang.org/x/crypto/ssh"
 )
+
+// ExitError reports a non-zero exit status returned by a remote command or shell.
+type ExitError struct {
+	Code int
+}
+
+func (e *ExitError) Error() string {
+	return fmt.Sprintf("remote exit status %d", e.Code)
+}
+
+// ExitCode returns the remote exit status so the CLI can propagate it cleanly.
+func (e *ExitError) ExitCode() int {
+	return e.Code
+}
+
+// SilentExitCode marks this error for silent exit-code propagation in the CLI.
+func (e *ExitError) SilentExitCode() int {
+	return e.Code
+}
 
 // Config for one connection.
 type Config struct {
@@ -93,8 +113,9 @@ func Run(client *ssh.Client, cmd string, stdout, stderr io.Writer) error {
 	session.Stdout = stdout
 	session.Stderr = stderr
 	if err := session.Run(cmd); err != nil {
-		if exitErr, ok := err.(*ssh.ExitError); ok {
-			return fmt.Errorf("remote exit status %d", exitErr.ExitStatus())
+		var exitErr *ssh.ExitError
+		if errors.As(err, &exitErr) {
+			return &ExitError{Code: exitErr.ExitStatus()}
 		}
 		return err
 	}
@@ -134,5 +155,12 @@ func Shell(cfg Config, client *ssh.Client) error {
 	if err := session.Shell(); err != nil {
 		return fmt.Errorf("start shell: %w", err)
 	}
-	return session.Wait()
+	if err := session.Wait(); err != nil {
+		var exitErr *ssh.ExitError
+		if errors.As(err, &exitErr) {
+			return &ExitError{Code: exitErr.ExitStatus()}
+		}
+		return err
+	}
+	return nil
 }

@@ -77,11 +77,21 @@ func StateDir(project string) (string, error) {
 }
 
 // KernelCacheDir returns the host cache directory for extracted vmlinux debug
-// binaries (<CacheDir>/kernels).
+// binaries and named/cached Kernel Bundles (<CacheDir>/kernels).
 func KernelCacheDir() (string, error) {
 	dir, err := CacheDir()
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, "kernels"), nil
+}
+
+// RuntimeCacheDir returns the host cache directory for pulled v2 runtime OCI
+// layouts used by `dqd builder vm` (<CacheDir>/runtime).
+func RuntimeCacheDir() (string, error) {
+	dir, err := CacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "runtime"), nil
 }

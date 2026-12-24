@@ -3,6 +3,9 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/ctrsploit/dqd/cli/pkg/dqdpaths"
 )
@@ -35,4 +38,18 @@ func (a *App) KeyPEM() []byte {
 		return nil
 	}
 	return data
+}
+
+// PublicKeyAuthorized derives the OpenSSH authorized_keys line corresponding
+// to the embedded dqd private key, or "" if unavailable.
+func (a *App) PublicKeyAuthorized() string {
+	pemBytes := a.KeyPEM()
+	if len(pemBytes) == 0 {
+		return ""
+	}
+	signer, err := ssh.ParsePrivateKey(pemBytes)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
 }

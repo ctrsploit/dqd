@@ -31,6 +31,17 @@ func (e *ExitError) Error() string {
 	return fmt.Sprintf("remote command exited with status %d", e.Code)
 }
 
+// ExitCode returns the remote process exit code.
+func (e *ExitError) ExitCode() int {
+	return e.Code
+}
+
+// SilentExitCode marks this error for silent exit-code propagation in the CLI
+// (distinguishing remote guest command exits from local exec.ExitError failures).
+func (e *ExitError) SilentExitCode() int {
+	return e.Code
+}
+
 const (
 	frameReady  uint8 = 1
 	frameReq    uint8 = 2
