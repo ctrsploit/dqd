@@ -576,3 +576,102 @@ func TestPullAndPackUncompressedRuntimeAndDockerLoadManifest(t *testing.T) {
 		t.Fatalf("expected platform manifest digest mismatch error, got %v", err)
 	}
 }
+
+func TestPackSharedSeededDataPrefixBeforeNodeDelta(t *testing.T) {
+	rtDir := t.TempDir()
+	WriteTestLayout(t, rtDir, spec.ArchAMD64, [][]byte{makeSingleFileTar(t, "usr/local/bin/dqd-launch", "LAUNCH")}, true)
+
+	addSeededData := func(bundleDir string) {
+		t.Helper()
+		mPath := filepath.Join(bundleDir, "vm-manifest.json")
+		mb, err := os.ReadFile(mPath)
+		if err != nil {
+			t.Fatalf("read manifest: %v", err)
+		}
+		m, err := spec.ParseManifest(mb)
+		if err != nil {
+			t.Fatalf("parse manifest: %v", err)
+		}
+		writeData := func(id, mp, serial, body string) spec.DataMount {
+			rel := "data/data-" + id + ".base.qcow2"
+			full := filepath.Join(bundleDir, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				t.Fatalf("mkdir data: %v", err)
+			}
+			if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+				t.Fatalf("write data: %v", err)
+			}
+			sum := sha256.Sum256([]byte(body))
+			return spec.DataMount{
+				ID:         id,
+				Mountpoint: mp,
+				Mode:       spec.DataMountSeeded,
+				Serial:     serial,
+				BaseImage:  rel,
+				BaseFormat: spec.FormatQCOW2,
+				BaseSHA256: "sha256:" + hex.EncodeToString(sum[:]),
+			}
+		}
+		m.DataMounts = []spec.DataMount{
+			writeData("containerd", "/var/lib/containerd", "dqd-data-00", "SHARED-CONTAINERD-QCOW2"),
+			writeData("fuse", "/var/lib/containerd-fuse-overlayfs", "dqd-data-01", "SHARED-FUSE-QCOW2"),
+		}
+		out, err := spec.MarshalManifest(m)
+		if err != nil {
+			t.Fatalf("marshal manifest: %v", err)
+		}
+		if err := os.WriteFile(mPath, out, 0o644); err != nil {
+			t.Fatalf("write manifest: %v", err)
+		}
+	}
+
+	masterBundle := t.TempDir()
+	createFakeBundle(t, masterBundle, []struct{ id, name, data string }{
+		{"00-k8s-base", "00-base.erofs", "SHARED-K8S-BASE"},
+		{"01-k8s-master", "01-master.erofs", "MASTER-ONLY-DELTA"},
+	}, "SHARED-VMLINUZ")
+	addSeededData(masterBundle)
+
+	workerBundle := t.TempDir()
+	createFakeBundle(t, workerBundle, []struct{ id, name, data string }{
+		{"00-k8s-base", "00-base.erofs", "SHARED-K8S-BASE"},
+		{"01-k8s-worker", "01-worker.erofs", "WORKER-ONLY-DELTA"},
+	}, "SHARED-VMLINUZ")
+	addSeededData(workerBundle)
+
+	resMaster, err := Pack(PackRequest{RuntimeOCIDir: rtDir, BundleDir: masterBundle, OutOCIDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("Pack master: %v", err)
+	}
+	resWorker, err := Pack(PackRequest{RuntimeOCIDir: rtDir, BundleDir: workerBundle, OutOCIDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("Pack worker: %v", err)
+	}
+
+	// Expected contiguous shared prefix before node-specific 01-delta:
+	// [0] runtime[0], [1] rootfs:00-k8s-base, [2] kernel:6.8.0-79-generic,
+	// [3] data:containerd, [4] data:fuse.
+	wantSharedRoles := []string{
+		"runtime[0]",
+		"rootfs:00-k8s-base",
+		"kernel:6.8.0-79-generic",
+		"data:containerd",
+		"data:fuse",
+	}
+	if len(resMaster.Layers) != len(wantSharedRoles)+2 || len(resWorker.Layers) != len(wantSharedRoles)+2 {
+		t.Fatalf("unexpected layer counts: master=%d worker=%d", len(resMaster.Layers), len(resWorker.Layers))
+	}
+	for i, wantRole := range wantSharedRoles {
+		ml, wl := resMaster.Layers[i], resWorker.Layers[i]
+		if ml.Role != wantRole || wl.Role != wantRole {
+			t.Fatalf("layer %d role mismatch: master=%q worker=%q want=%q", i, ml.Role, wl.Role, wantRole)
+		}
+		if ml.Digest != wl.Digest || ml.DiffID != wl.DiffID {
+			t.Fatalf("shared prefix layer %d (%s) mismatch: master=(%s,%s) worker=(%s,%s)",
+				i, wantRole, ml.Digest, ml.DiffID, wl.Digest, wl.DiffID)
+		}
+	}
+	if resMaster.Layers[5].Role != "rootfs:01-k8s-master" || resWorker.Layers[5].Role != "rootfs:01-k8s-worker" {
+		t.Fatalf("expected node delta at index 5, got master=%q worker=%q", resMaster.Layers[5].Role, resWorker.Layers[5].Role)
+	}
+}

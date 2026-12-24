@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ctrsploit/dqd/cli/pkg/docker"
+	"github.com/ctrsploit/dqd/cli/pkg/resolve"
 )
 
 func TestWriteV2ComposeOverride(t *testing.T) {
@@ -217,5 +220,60 @@ func TestWriteV2ComposeOverrideMultiNodeAndWipe(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(stateDir, "snapshots", "cluster-clean", "master", "dqd-root-rw.qcow2")); err != nil {
 		t.Fatalf("snapshots/ must not be wiped: %v", err)
+	}
+}
+
+func TestPickRunningContainerClusterMemberFallback(t *testing.T) {
+	// Build a minimal local repo layout with cluster + master + worker.
+	repo := t.TempDir()
+	write := func(rel, content string) {
+		p := filepath.Join(repo, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("k8s/cluster/.env", "COMPOSE_PROJECT_NAME=k8s-cluster\nBUILDER=v2\n")
+	write("k8s/cluster/docker-compose.yml", "services:\n  master:\n    extends:\n      file: master/docker-compose.yml\n      service: master\n  worker:\n    extends:\n      file: worker/docker-compose.yml\n      service: worker\n")
+	write("k8s/cluster/master/.env", "VERSION=v0.1.3\nIMAGE=k8s-master\n")
+	write("k8s/cluster/master/docker-compose.yml", "services:\n  master:\n    image: example/master:v0.1.3\n    ports:\n      - \"13404:22\"\n")
+	write("k8s/cluster/worker/.env", "VERSION=v0.1.3\nIMAGE=k8s-worker\n")
+	write("k8s/cluster/worker/docker-compose.yml", "services:\n  worker:\n    image: example/worker:v0.1.3\n    ports:\n      - \"13406:22\"\n")
+
+	origWD, _ := os.Getwd()
+	if err := os.Chdir(repo); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(origWD) }()
+
+	r, err := resolve.New(resolve.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &App{Resolver: r}
+	byProject := map[string][]docker.Container{
+		"k8s-cluster": {
+			{Name: "k8s-cluster-master-1", Project: "k8s-cluster", Service: "master"},
+			{Name: "k8s-cluster-worker-1", Project: "k8s-cluster", Service: "worker"},
+		},
+	}
+
+	// Simulate SourceLocal where catalog.Inspect does not set e.Cluster.
+	masterRes, err := r.Resolve("k8s/cluster/master")
+	if err != nil {
+		t.Fatal(err)
+	}
+	workerRes, err := r.Resolve("k8s/cluster/worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, cluster := app.pickRunningContainer(byProject, masterRes.Env); got == nil || got.Name != "k8s-cluster-master-1" || cluster != "k8s/cluster" {
+		t.Fatalf("master pick = (%+v, %q), want (k8s-cluster-master-1, k8s/cluster)", got, cluster)
+	}
+	if got, cluster := app.pickRunningContainer(byProject, workerRes.Env); got == nil || got.Name != "k8s-cluster-worker-1" || cluster != "k8s/cluster" {
+		t.Fatalf("worker pick = (%+v, %q), want (k8s-cluster-worker-1, k8s/cluster)", got, cluster)
 	}
 }

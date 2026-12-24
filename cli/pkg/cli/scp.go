@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -102,6 +103,51 @@ func (a *App) scpCmd() *cobra.Command {
 	return cmd
 }
 
+// pickRunningContainer locates the running container for an environment. For
+// cluster member environments (e.g. .../cluster/master or .../cluster/worker)
+// started via the parent cluster compose project, it falls back to matching
+// the member's service inside the parent cluster project (handling both
+// embedded index metadata and local repo checkouts where catalog.Inspect does
+// not populate e.Cluster).
+func (a *App) pickRunningContainer(byProject map[string][]docker.Container, e *catalog.Env) (*docker.Container, string) {
+	if pick := docker.PickServiceContainer(byProject[e.Project]); pick != nil {
+		return pick, ""
+	}
+	clusterPath := e.Cluster
+	if clusterPath == "" && a.Resolver != nil {
+		if ix := a.Resolver.Index(); ix != nil {
+			if indexed := ix.Env(e.Path); indexed != nil {
+				clusterPath = indexed.Cluster
+			}
+		}
+	}
+	if clusterPath == "" && e.Path != "" && a.Resolver != nil {
+		parent := filepath.ToSlash(filepath.Dir(e.Path))
+		if parent != "." && parent != "/" && parent != e.Path {
+			if parentRes, err := a.Resolver.Resolve(parent); err == nil && parentRes.Env != nil {
+				for _, inc := range parentRes.Env.Includes {
+					if inc == e.Path {
+						clusterPath = parent
+						break
+					}
+				}
+			}
+		}
+	}
+	if clusterPath != "" && a.Resolver != nil {
+		if clusterRes, err := a.Resolver.Resolve(clusterPath); err == nil && clusterRes.Env != nil {
+			svc := ""
+			if len(e.Services) > 0 {
+				svc = e.Services[0]
+			}
+			if pick := docker.PickNamedService(byProject[clusterRes.Env.Project], svc); pick != nil {
+				return pick, clusterPath
+			}
+		}
+	}
+	return nil, clusterPath
+}
+
 // liveSSHPort finds the published SSH port of a running environment,
 // with the same "not running" guidance the ssh command prints.
 func (a *App) liveSSHPort(envArg string, e *catalog.Env) (string, error) {
@@ -109,11 +155,14 @@ func (a *App) liveSSHPort(envArg string, e *catalog.Env) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	containers := byProject[e.Project]
-	pick := docker.PickServiceContainer(containers)
+	pick, clusterPath := a.pickRunningContainer(byProject, e)
 	if pick == nil {
+		startTarget := envArg
+		if clusterPath != "" {
+			startTarget = clusterPath
+		}
 		return "", fmt.Errorf("%s is not running (project %q); start it with `%s up %s`",
-			envArg, e.Project, a.Identity.Name, envArg)
+			envArg, e.Project, a.Identity.Name, startTarget)
 	}
 	return docker.HostPort(ctx(), pick.Name, "22")
 }

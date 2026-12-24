@@ -17,8 +17,11 @@ import (
 	"strings"
 )
 
-// Label used by docker compose on every container it manages.
-const ProjectLabel = "com.docker.compose.project"
+// Labels used by docker compose on every container it manages.
+const (
+	ProjectLabel = "com.docker.compose.project"
+	ServiceLabel = "com.docker.compose.service"
+)
 
 // Container is one `docker ps` row.
 type Container struct {
@@ -29,6 +32,7 @@ type Container struct {
 	Status  string // human status incl. uptime
 	Ports   string
 	Project string // compose project label
+	Service string // compose service label
 }
 
 type psRow struct {
@@ -67,8 +71,14 @@ func PS(ctx context.Context, all bool) ([]Container, error) {
 		}
 		for _, kv := range strings.Split(row.Labels, ",") {
 			key, value, ok := strings.Cut(kv, "=")
-			if ok && key == ProjectLabel {
+			if !ok {
+				continue
+			}
+			switch key {
+			case ProjectLabel:
 				c.Project = value
+			case ServiceLabel:
+				c.Service = value
 			}
 		}
 		containers = append(containers, c)
@@ -129,6 +139,26 @@ func PickServiceContainer(containers []Container) *Container {
 	}
 	first := containers[0]
 	return &first
+}
+
+// PickNamedService selects the container matching a specific compose service
+// name (e.g. "master" or "worker" inside a multi-node cluster project).
+func PickNamedService(containers []Container, service string) *Container {
+	if service == "" {
+		return PickServiceContainer(containers)
+	}
+	for i := range containers {
+		if containers[i].Service == service {
+			return &containers[i]
+		}
+	}
+	suffix := "-" + service + "-1"
+	for i := range containers {
+		if strings.HasSuffix(containers[i].Name, suffix) {
+			return &containers[i]
+		}
+	}
+	return nil
 }
 
 func firstName(names string) string {

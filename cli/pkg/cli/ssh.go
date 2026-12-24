@@ -73,7 +73,7 @@ func (a *App) readyCmd() *cobra.Command {
 			// prefer the live port binding; fall back to the catalog port
 			port := e.SSHPort
 			if byProject, err := docker.RunningByProject(ctx()); err == nil {
-				if pick := docker.PickServiceContainer(byProject[e.Project]); pick != nil {
+				if pick, _ := a.pickRunningContainer(byProject, e); pick != nil {
 					if live, err := docker.HostPort(ctx(), pick.Name, "22"); err == nil {
 						port = live
 					}
