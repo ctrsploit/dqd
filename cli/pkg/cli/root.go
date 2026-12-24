@@ -161,7 +161,6 @@ func NewRootCmd(app *App) *cobra.Command {
 		app.infoCmd(),
 		app.startCmd(),
 		app.stopCmd(),
-		app.resetCmd(),
 		app.logsCmd(),
 		app.gdbCmd(),
 		app.updateCmd(),

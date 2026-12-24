@@ -127,7 +127,7 @@ func (a *App) kernelImportCmd(builderImage *string) *cobra.Command {
 				return err
 			}
 			defer func() { _ = os.RemoveAll(stageOut) }()
-			workTmp, err := os.MkdirTemp("", "dqd-kimport-tmp-*")
+			workTmp, err := makeWorkTempDir("kimport-*")
 			if err != nil {
 				return err
 			}
@@ -291,7 +291,7 @@ func (a *App) kernelExtractCmd(builderImage *string) *cobra.Command {
 				return err
 			}
 			defer func() { _ = os.RemoveAll(stageOut) }()
-			workTmp, err := os.MkdirTemp("", "dqd-kextract-tmp-*")
+			workTmp, err := makeWorkTempDir("kextract-*")
 			if err != nil {
 				return err
 			}
@@ -421,7 +421,7 @@ func (a *App) kernelPackCmd(builderImage *string) *cobra.Command {
 				}
 				ociDir = absOut
 			} else {
-				tmpDir, err := os.MkdirTemp("", "dqd-kpack-oci-*")
+				tmpDir, err := makeWorkTempDir("kpack-*")
 				if err != nil {
 					return err
 				}
@@ -661,6 +661,6 @@ func (a *App) finalizeKernelBundle(stageOut, stageParent, explicitOut, name stri
 		dbg = "yes"
 	}
 	a.printf("kernel bundle ready: %s (version=%s, arch=%s, vmlinux=%s)\n", dst, km.Version, km.Arch, dbg)
-	a.printf("use: %s up --kernel %s --gdb <env>\n", a.Identity.Name, useArg)
+	a.printf("use: %s up --kernel %s --gdb <env>\n", a.cliName(), useArg)
 	return nil
 }

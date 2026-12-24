@@ -77,6 +77,26 @@ func isOCILayoutDir(p string) bool {
 	return true
 }
 
+// makeWorkTempDir creates a temporary scratch directory under $DQD_CACHE/.tmp.
+func makeWorkTempDir(prefix string) (string, error) {
+	root, err := dqdpaths.WorkTmpDir()
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(root, prefix)
+}
+
+func isExplicitLocalPath(raw string) bool {
+	return raw == "." || raw == ".." || raw == "~" ||
+		strings.HasPrefix(raw, "/") ||
+		strings.HasPrefix(raw, "./") ||
+		strings.HasPrefix(raw, "../") ||
+		strings.HasPrefix(raw, "~/")
+}
+
 // prepareOCIInput turns a user-supplied source (existing OCI layout dir, local
 // Docker image tag, or remote registry image ref) into a host OCI Image Layout
 // directory ready for read-only bind mounting into offline dqd-builder.
@@ -91,6 +111,12 @@ func prepareOCIInput(c context.Context, builderImg, source, arch, workDir string
 			return "", err
 		}
 		return abs, nil
+	}
+	if isExplicitLocalPath(source) {
+		return "", fmt.Errorf("local path %q is not a valid OCI Image Layout directory (missing oci-layout or index.json)", source)
+	}
+	if fi, err := os.Stat(source); err == nil && fi.IsDir() {
+		return "", fmt.Errorf("directory %q is not a valid OCI Image Layout (missing oci-layout or index.json)", source)
 	}
 
 	ociDir := filepath.Join(workDir, "src-oci")

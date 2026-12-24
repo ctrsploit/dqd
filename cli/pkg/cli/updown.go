@@ -26,7 +26,6 @@ func (a *App) upCmd() *cobra.Command {
 		cmdline     string
 		gdb         bool
 		gdbWait     bool
-		reset       bool
 		wait        bool
 		waitTimeout time.Duration
 	)
@@ -54,7 +53,7 @@ func (a *App) upCmd() *cobra.Command {
 			}
 
 			enableGDB := gdb || gdbWait
-			hasV2Overrides := strings.TrimSpace(kernelSpec) != "" || strings.TrimSpace(cmdline) != "" || enableGDB || reset
+			hasV2Overrides := strings.TrimSpace(kernelSpec) != "" || strings.TrimSpace(cmdline) != "" || enableGDB
 			if res.Env.BuilderVersion == 2 || hasV2Overrides {
 				var absKernelDir, kernelRef string
 				if strings.TrimSpace(kernelSpec) != "" {
@@ -73,21 +72,6 @@ func (a *App) upCmd() *cobra.Command {
 				}
 				if err := os.MkdirAll(stateDir, 0o755); err != nil {
 					return fmt.Errorf("mkdir state dir: %w", err)
-				}
-				if reset {
-					c := ctx()
-					if ctrs, cerr := findProjectContainers(c, res.Env.Project, true); cerr == nil {
-						for _, ctr := range ctrs {
-							if ctr.State == "running" {
-								if serr := docker.StopContainer(c, ctr.Name); serr != nil {
-									return fmt.Errorf("stop running container %s before reset: %w", ctr.Name, serr)
-								}
-							}
-						}
-					}
-					if _, err := wipeStateDisks(stateDir); err != nil {
-						return fmt.Errorf("reset writable disk: %w", err)
-					}
 				}
 
 				svcName := primaryServiceName(res.Env.Services)
@@ -136,7 +120,6 @@ func (a *App) upCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cmdline, "cmdline", "", "extra kernel command line parameters appended at boot (e.g. 'nokaslr')")
 	cmd.Flags().BoolVar(&gdb, "gdb", false, "enable QEMU GDB stub on a non-conflicting ephemeral localhost port")
 	cmd.Flags().BoolVar(&gdbWait, "gdb-wait", false, "implies --gdb and pauses guest CPU at boot (-S) until GDB attaches")
-	cmd.Flags().BoolVar(&reset, "reset", false, "wipe writable disk before booting")
 	cmd.Flags().BoolVarP(&wait, "wait", "w", false, "wait until the environment (or all cluster nodes) is ready before returning")
 	cmd.Flags().DurationVar(&waitTimeout, "wait-timeout", 300*time.Second, "readiness timeout when --wait is set")
 	_ = cmd.RegisterFlagCompletionFunc("kvm", kvmFlagCompletion)

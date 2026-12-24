@@ -230,7 +230,7 @@ EOF
 
 (
     cd "${AGENT_ENV_ROOT}"
-    "${DQD_BIN}" up --reset demo
+    "${DQD_BIN}" up demo
     T0="$(date +%s%3N)"
     READY_OUT="$("${DQD_BIN}" ready --timeout 60s demo)"
     T1="$(date +%s%3N)"
@@ -268,7 +268,7 @@ EOF
     "${DQD_BIN}" down demo
 
     # Verify automatic fallback to SSH when guest/runtime channel is disabled (DQD_NO_AGENT=1).
-    "${DQD_BIN}" up --reset demo-noagent
+    "${DQD_BIN}" up demo-noagent
     FB_READY="$("${DQD_BIN}" ready --timeout 60s demo-noagent)"
     echo "  fallback ready output: ${FB_READY}"
     [[ "${FB_READY}" != *"via dqd-agent"* ]] || { echo "FAIL: expected SSH fallback, got agent" >&2; exit 1; }
@@ -396,7 +396,7 @@ EOF
     make vm ENV=custom/demo DQD_BUILDER_IMAGE=dqd-builder:m6
     make dqd ENV=custom/demo DQD_BUILDER_IMAGE=dqd-builder:m6 DQD_V2_RUNTIME_IMAGE=dqd-runtime-v2:m6
 
-    "${DQD_BIN}" up --reset custom/demo
+    "${DQD_BIN}" up custom/demo
     DERIV_READY="$("${DQD_BIN}" ready --timeout 60s custom/demo)"
     echo "  derivative ready: ${DERIV_READY}"
     [[ "${DERIV_READY}" == *"via dqd-agent"* ]] || { echo "FAIL: derivative repo agent ready expected" >&2; exit 1; }
@@ -405,7 +405,7 @@ EOF
     ORIG_KVER="$("${DQD_BIN}" ssh custom/demo 'uname -r')"
 
     # Hot-swap kernel inside derivative repo without rebuilding rootfs.
-    "${DQD_BIN}" up --reset --kernel "${K79_BUNDLE}" custom/demo
+    "${DQD_BIN}" up --kernel "${K79_BUNDLE}" custom/demo
     "${DQD_BIN}" ready --timeout 60s custom/demo >/dev/null
     SWAP_KVER="$("${DQD_BIN}" ssh custom/demo 'uname -r')"
     echo "  OK: derivative repo built/booted (orig=${ORIG_KVER} -> hot-swapped=${SWAP_KVER}, marker=${MARKER})"
@@ -425,7 +425,7 @@ echo "==> [5/5] M6-AC-4: 4 real ctrsploit E2E scenarios on v2 environments"
 
     # Scenario 1: Modern container runtime (docker/v29.4.1 v2)
     echo "  -> [E2E 1/4] Modern container runtime: docker/v29.4.1 + ctrsploit vul capability cap_sys_admin"
-    "${DQD_BIN}" up --reset docker/v29.4.1 >/dev/null
+    "${DQD_BIN}" up docker/v29.4.1 >/dev/null
     "${DQD_BIN}" ready --timeout 90s docker/v29.4.1 >/dev/null
     "${DQD_BIN}" scp "${CTRSPLOIT_BIN}" docker/v29.4.1:/tmp/ctrsploit
     S1_OUT="$("${DQD_BIN}" ssh docker/v29.4.1 '
@@ -443,7 +443,7 @@ docker run --rm --privileged ctrsploit-m6:local /usr/bin/ctrsploit --json vul ca
 
     # Scenario 2: Swapped-kernel CVE (ubuntu/24.04 v2 + 6.8.0-79-generic -> CVE-2026-23111)
     echo "  -> [E2E 2/4] Swapped-kernel CVE: ubuntu/24.04 + --kernel 6.8.0-79-generic + ctrsploit cve-2026-23111"
-    "${DQD_BIN}" up --reset --kernel "${K79_BUNDLE}" ubuntu/24.04 >/dev/null
+    "${DQD_BIN}" up --kernel "${K79_BUNDLE}" ubuntu/24.04 >/dev/null
     "${DQD_BIN}" ready --timeout 90s ubuntu/24.04 >/dev/null
     "${DQD_BIN}" scp "${CTRSPLOIT_BIN}" ubuntu/24.04:/tmp/ctrsploit
     S2_KVER="$("${DQD_BIN}" ssh ubuntu/24.04 'uname -r')"
@@ -456,7 +456,7 @@ docker run --rm --privileged ctrsploit-m6:local /usr/bin/ctrsploit --json vul ca
 
     # Scenario 3: Multi-node K8s cluster (master + worker Pod SA-token checksec across eth1)
     echo "  -> [E2E 3/4] Multi-node K8s cluster: kubernetes/v1.34.0/containerd/v2.1.4/cluster + worker Pod ctrsploit"
-    "${DQD_BIN}" up --reset kubernetes/v1.34.0/containerd/v2.1.4/cluster >/dev/null
+    "${DQD_BIN}" up kubernetes/v1.34.0/containerd/v2.1.4/cluster >/dev/null
     "${DQD_BIN}" ready --timeout 180s kubernetes/v1.34.0/containerd/v2.1.4/cluster/master >/dev/null
     "${DQD_BIN}" ready --timeout 180s kubernetes/v1.34.0/containerd/v2.1.4/cluster/worker >/dev/null
     # Wait for both nodes Ready in Kubernetes API.

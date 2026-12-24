@@ -196,13 +196,16 @@ func (a *App) builderVMCmd(builderImage *string) *cobra.Command {
 			if len(readyProbes) > 0 && !enableAgent {
 				return fmt.Errorf("--ready-probe requires --enable-agent")
 			}
+			if rwSizeMB < 0 {
+				return fmt.Errorf("--rw-size-mb must be >= 0 (got %d)", rwSizeMB)
+			}
 			c := ctx()
 			img, err := ensureBuilderImage(c, *builderImage, a.Stderr)
 			if err != nil {
 				return err
 			}
 
-			workTmp, err := os.MkdirTemp("", "dqd-build-vm-*")
+			workTmp, err := makeWorkTempDir("build-vm-*")
 			if err != nil {
 				return err
 			}

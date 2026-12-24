@@ -178,7 +178,7 @@ for entry in \
     IFS='|' read -r kver kspec kmode <<<"${entry}"
     echo "  -> Booting docker/v29.4.1 with --kernel ${kspec} (${kmode})"
     (cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update down docker/v29.4.1 >/dev/null 2>&1 || true)
-    (cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update up --kernel "${kspec}" --reset docker/v29.4.1)
+    (cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update up --kernel "${kspec}" docker/v29.4.1)
     (cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update ready --timeout 120s --interval 2s docker/v29.4.1)
 
     layer_shas="$(docker exec docker-29-4-1-vm-1 sh -c 'sha256sum /dqd/layers/*' | sort)"
@@ -415,7 +415,7 @@ docker pull "${DBG_STD_REF}" >/dev/null
 
 echo "  -> Booting docker/v29.4.1 with OCI debug kernel (${DBG_OCI_REF}), --cmdline nokaslr, --gdb (NO disk rebuild)"
 (cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update down docker/v29.4.1 >/dev/null 2>&1 || true)
-up_dbg_out="$(cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update up --kernel "${DBG_OCI_REF}" --cmdline "nokaslr" --gdb --reset docker/v29.4.1 2>&1)"
+up_dbg_out="$(cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update up --kernel "${DBG_OCI_REF}" --cmdline "nokaslr" --gdb docker/v29.4.1 2>&1)"
 echo "${up_dbg_out}"
 if ! grep -q "Already exists" <<<"${up_dbg_out}"; then
     echo "ERROR: expected Layer 0 'Already exists' when pulling -dbg kernel image after standard tag" >&2
@@ -479,7 +479,7 @@ echo "  -> [M2-AC-2 PASS] Host gdb attached to 127.0.0.1:${gdb_port}, hit __x64_
 
 echo ""
 echo "==> [5/5] M2-AC-3: Sub-3s writable disk reset & snapshot save/restore"
-(cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update up --reset docker/v29.4.1)
+(cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update up docker/v29.4.1)
 (cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update ready --timeout 120s --interval 2s docker/v29.4.1)
 
 clean_layer_shas="$(docker exec docker-29-4-1-vm-1 sh -c 'sha256sum /dqd/layers/*' | sort)"
@@ -560,17 +560,10 @@ echo "  -> ${restore2_out}"
 ")
 echo "  -> [PASS] snapshot restore dirty: dirty file & container restored, extra marker absent"
 
-# Disk reset (assert reset operation <= 3000ms).
-reset_out="$(cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update reset docker/v29.4.1)"
-echo "  -> ${reset_out}"
-reset_tok="$(echo "${reset_out}" | sed -n 's/.* in \([^ ]*\) (.*/\1/p')"
-reset_ms="$(parse_duration_ms "${reset_tok}")"
-if [[ "${reset_ms}" -gt 3000 ]]; then
-    echo "ERROR: dqd reset took ${reset_tok} (${reset_ms}ms) > 3000ms" >&2
-    exit 1
-fi
+# Clean factory reset via `dqd down && dqd up` (down destroys active writable disk while preserving named snapshots).
+(cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update down docker/v29.4.1 >/dev/null)
 boot_t0="$(date +%s%3N)"
-(cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update ready --timeout 120s --interval 1s docker/v29.4.1)
+(cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update up -w docker/v29.4.1 >/dev/null)
 boot_t1="$(date +%s%3N)"
 reset_boot_ms=$((boot_t1 - boot_t0))
 
@@ -585,17 +578,17 @@ reset_boot_ms=$((boot_t1 - boot_t0))
 ")
 after_reset_shas="$(docker exec docker-29-4-1-vm-1 sh -c 'sha256sum /dqd/layers/*' | sort)"
 if [[ "${after_reset_shas}" != "${BASELINE_LAYER_SHA}" ]]; then
-    echo "ERROR: read-only EROFS layer SHA256 changed after dqd reset!" >&2
+    echo "ERROR: read-only EROFS layer SHA256 changed after down && up!" >&2
     exit 1
 fi
 
-# Verify snapshot list and rm.
+# Verify snapshot list and rm (named snapshots survive `dqd down`).
 (cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update snapshot list docker/v29.4.1 | grep -qx "clean")
 (cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update snapshot rm docker/v29.4.1 dirty >/dev/null)
 (cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update snapshot rm docker/v29.4.1 clean >/dev/null)
 (cd "${REPO_ROOT}" && "${DQD_BIN}" --no-update down docker/v29.4.1 >/dev/null 2>&1 || true)
 
-echo "  -> [M2-AC-3 PASS] dqd reset: op=${reset_tok}, cold-boot-to-SSH=${reset_boot_ms}ms, dirty file & container gone, EROFS SHA256 unchanged"
+echo "  -> [M2-AC-3 PASS] snapshot restore + clean down/up: cold-boot-to-SSH=${reset_boot_ms}ms, dirty file & container gone, EROFS SHA256 unchanged"
 echo ""
 echo "================================================================"
 echo "ALL M2 E2E ACCEPTANCE CHECKS PASSED (M2-AC-1, M2-AC-2, M2-AC-3)"

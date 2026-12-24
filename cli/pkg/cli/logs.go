@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -52,7 +53,19 @@ func (a *App) logsCmd() *cobra.Command {
 					startTarget = clusterPath
 				}
 				return fmt.Errorf("%s has no container (project %q); start it with `%s up %s`",
-					envName, e.Project, a.Identity.Name, startTarget)
+					envName, e.Project, a.cliName(), startTarget)
+			}
+			if service == "" && len(e.Services) > 1 {
+				var others []string
+				for _, s := range e.Services {
+					if s != pick.Service {
+						others = append(others, s)
+					}
+				}
+				if len(others) > 0 {
+					a.eprintf("# showing logs for service %q (other services: %s; pass --service <name>)\n",
+						pick.Service, strings.Join(others, ", "))
+				}
 			}
 			return docker.Logs(c, pick.Name, follow, tail, a.Stdout, a.Stderr)
 		},

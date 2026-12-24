@@ -32,7 +32,6 @@ type v2UpOverrides struct {
 	Cmdline   string
 	EnableGDB bool
 	GDBWait   bool
-	ResetRW   bool
 }
 
 type runtimeState struct {
@@ -233,9 +232,6 @@ func writeV2ComposeOverride(outPath string, opts v2UpOverrides) error {
 		}
 		if opts.Cmdline != "" {
 			env = append(env, "DQD_APPEND_CMDLINE="+opts.Cmdline)
-		}
-		if opts.ResetRW {
-			env = append(env, "DQD_RESET=1")
 		}
 
 		ports := []string{"127.0.0.1::2222"}
@@ -517,76 +513,6 @@ func findProjectContainers(c context.Context, project string, all bool) ([]docke
 	return matches, nil
 }
 
-func findProjectContainer(c context.Context, project string, all bool) (*docker.Container, error) {
-	matches, err := findProjectContainers(c, project, all)
-	if err != nil || len(matches) == 0 {
-		return nil, err
-	}
-	return docker.PickServiceContainer(matches), nil
-}
-
-// resetCmd wipes the v2 writable disk (sub-second reset) while keeping read-only
-// rootfs layers untouched, then restarts the container unless --no-start is set.
-func (a *App) resetCmd() *cobra.Command {
-	var noStart bool
-	cmd := &cobra.Command{
-		Use:               "reset <env>",
-		Short:             "Reset a v2 environment's writable disk to clean state",
-		Args:              cobra.ExactArgs(1),
-		ValidArgsFunction: a.envCompletion,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			envArg := cleanEnvArg(args[0])
-			res, err := a.Resolver.Resolve(envArg)
-			if err != nil {
-				return err
-			}
-			envName := displayEnvName(envArg, res.Env)
-			stateDir, err := dqdpaths.StateDir(res.Env.Project)
-			if err != nil {
-				return err
-			}
-			if res.Env.EffectiveBuilderVersion() < 2 {
-				if _, serr := os.Stat(stateDir); errors.Is(serr, os.ErrNotExist) {
-					return fmt.Errorf("%s is a Builder v1 environment without v2 writable state; `%s reset` requires a v2 environment (for v1, run `%s down %s && %s up %s`)",
-						envName, a.Identity.Name, a.Identity.Name, envName, a.Identity.Name, envName)
-				}
-			}
-			c := ctx()
-			ctrs, err := findProjectContainers(c, res.Env.Project, true)
-			if err != nil {
-				return err
-			}
-			for _, ctr := range ctrs {
-				if ctr.State == "running" {
-					if err := docker.StopContainer(c, ctr.Name); err != nil {
-						return err
-					}
-				}
-			}
-
-			t0 := time.Now()
-			removed, err := wipeStateDisks(stateDir)
-			if err != nil {
-				return err
-			}
-			dur := time.Since(t0)
-			a.printf("reset %s writable disk in %s (removed %d file(s))\n", envName, dur.Round(time.Millisecond), removed)
-
-			if len(ctrs) > 0 && !noStart {
-				for _, ctr := range ctrs {
-					if err := docker.StartContainer(c, ctr.Name); err != nil {
-						return err
-					}
-					a.printf("restarted %s (%s)\n", envName, ctr.Name)
-				}
-			}
-			return nil
-		},
-	}
-	cmd.Flags().BoolVar(&noStart, "no-start", false, "leave the container stopped after wiping the writable disk")
-	return cmd
-}
-
 // snapshotCmd manages named snapshots of a v2 environment's writable disks.
 func (a *App) snapshotCmd() *cobra.Command {
 	parent := &cobra.Command{
@@ -706,6 +632,7 @@ func (a *App) snapshotCmd() *cobra.Command {
 	}
 	restoreCmd.Flags().BoolVar(&restoreNoStart, "no-start", false, "leave the container stopped after restoring the snapshot")
 
+	var listJSON bool
 	listCmd := &cobra.Command{
 		Use:               "list <env>",
 		Aliases:           []string{"ls"},
@@ -725,12 +652,19 @@ func (a *App) snapshotCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if listJSON {
+				if snaps == nil {
+					snaps = []string{}
+				}
+				return writeJSON(a.Stdout, snaps)
+			}
 			for _, s := range snaps {
 				a.printf("%s\n", s)
 			}
 			return nil
 		},
 	}
+	listCmd.Flags().BoolVar(&listJSON, "json", false, "output snapshot names as JSON")
 
 	rmCmd := &cobra.Command{
 		Use:               "rm <env> <name>",

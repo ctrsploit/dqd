@@ -102,6 +102,17 @@ func hasOCILayout(dir string) bool {
 	return true
 }
 
+func isGzipFile(p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var hdr [2]byte
+	n, err := f.Read(hdr[:])
+	return err == nil && n == 2 && hdr[0] == 0x1f && hdr[1] == 0x8b
+}
+
 func safeJoin(root, name string) (string, error) {
 	clean := filepath.Clean(filepath.FromSlash(strings.TrimPrefix(name, "/")))
 	if clean == "." || clean == "" {
@@ -279,8 +290,12 @@ func convertLegacyDockerSaveToOCI(dir string) error {
 		if err != nil {
 			return fmt.Errorf("ingest legacy layer %s: %w", lp, err)
 		}
+		mt := "application/vnd.oci.image.layer.v1.tar"
+		if isGzipFile(filepath.Join(blobsDir, strings.TrimPrefix(ld, "sha256:"))) {
+			mt = "application/vnd.oci.image.layer.v1.tar+gzip"
+		}
 		layers = append(layers, desc{
-			MediaType: "application/vnd.oci.image.layer.v1.tar",
+			MediaType: mt,
 			Digest:    ld,
 			Size:      ls,
 		})

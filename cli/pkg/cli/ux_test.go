@@ -89,7 +89,7 @@ func TestRootCommandGroupsAndHelp(t *testing.T) {
 		"ssh": groupCommon, "scp": groupCommon, "ps": groupCommon, "down": groupCommon,
 		"snapshot": groupManage, "kernel": groupManage, "builder": groupManage,
 		"info": groupCommands, "start": groupCommands, "stop": groupCommands,
-		"reset": groupCommands, "logs": groupCommands, "gdb": groupCommands,
+		"logs": groupCommands, "gdb": groupCommands,
 		"update": groupCommands, "version": groupCommands,
 		"completion": groupCommands, "help": groupCommands,
 	}
@@ -120,6 +120,13 @@ func TestRootCommandGroupsAndHelp(t *testing.T) {
 		if !strings.Contains(out, "dqd-pro ") {
 			t.Errorf("%v help did not use branded Identity.Name:\n%s", subArgs, out)
 		}
+	}
+
+	// Verify `reset` and `up --reset` are intentionally absent (down destroys active disks; snapshot handles rollback).
+	if upCmd, _, err := root.Find([]string{"up"}); err != nil {
+		t.Fatal(err)
+	} else if f := upCmd.Flags().Lookup("reset"); f != nil {
+		t.Fatalf("up should not expose redundant --reset flag")
 	}
 
 	// Verify snapshot subcommand aliases & --no-start / hidden --no-restart compatibility.
@@ -405,12 +412,21 @@ func TestReviewGuardsHostPathsAtomicCommitAndVmlinuxOverride(t *testing.T) {
 		{"kernel", "import", "--kernel-image", fPath, "--name", "k1", "--out", filepath.Join(tmp, "out")},
 		{"kernel", "extract", "--from-dir", tmp, "--name", "k1", "--out", filepath.Join(tmp, "out")},
 		{"builder", "vm", "--from", "ubuntu:24.04", "--tag", "demo:vm", "--ready-probe", "tcp://127.0.0.1:22"},
+		{"builder", "vm", "--from", "ubuntu:24.04", "--tag", "demo:vm", "--rw-size-mb", "-5"},
 	} {
 		r := NewRootCmd(app)
 		r.SetArgs(argv)
 		if err := r.Execute(); err == nil {
 			t.Fatalf("expected %v to fail validation", argv)
 		}
+	}
+
+	// prepareOCIInput must reject explicit local paths / non-OCI directories immediately instead of pulling remotely.
+	if _, err := prepareOCIInput(context.Background(), "unused", "./nonexistent-oci-dir", "amd64", tmp, nil); err == nil || !strings.Contains(err.Error(), "not a valid OCI Image Layout") {
+		t.Fatalf("expected local path error from prepareOCIInput, got: %v", err)
+	}
+	if _, err := prepareOCIInput(context.Background(), "unused", tmp, "amd64", tmp, nil); err == nil || !strings.Contains(err.Error(), "not a valid OCI Image Layout") {
+		t.Fatalf("expected non-OCI dir error from prepareOCIInput, got: %v", err)
 	}
 
 	// 4. resolveHostVmlinux must NOT fall through to container built-in vmlinux when override kernel lacks debug/vmlinux.

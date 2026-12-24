@@ -46,7 +46,7 @@ fi
 # Switch to an EMPTY directory with zero dqd repository files (pure go-install UX).
 cd "${WORK_ROOT}/standalone"
 
-echo "==> [2/6] M7-AC-2: Verifying 3-group help, trailing slashes, filters, --json, and v1 guards"
+echo "==> [2/6] M7-AC-2: Verifying 3-group help, trailing slashes, filters, and --json"
 help_out=$("${DQD_BIN}" --help)
 grep -q "Common Commands:" <<<"${help_out}"
 grep -q "Management Commands:" <<<"${help_out}"
@@ -58,11 +58,7 @@ fi
 "${DQD_BIN}" --no-update list ubuntu/ | grep -q "ubuntu/24.04 (v2)"
 "${DQD_BIN}" --no-update list --v2 --json | jq -e 'length >= 4 and all(.builder_version >= 2)' >/dev/null
 "${DQD_BIN}" --no-update list --search cve-2026 | grep -q "vul/cve-2026-23111/kernel-6.8.0-79"
-if "${DQD_BIN}" --no-update reset ubuntu/22.04 >/dev/null 2>&1; then
-    echo "FAIL: expected reset on v1 env without v2 state to fail"
-    exit 1
-fi
-echo "  CLI groups, trailing-slash list, --v2 --json, --search, and v1 reset guard OK"
+echo "  CLI groups, trailing-slash list, --v2 --json, and --search OK"
 
 echo "==> [3/6] M7-AC-1: Testing dqd kernel extract / import / list / inspect / pack (host-only Docker)"
 "${DQD_BIN}" kernel extract --name k79 --from-image ghcr.io/ctrsploit/cve-2026-23111_6.8.0-79:ctr_v0.1.0
@@ -73,7 +69,7 @@ echo "==> [3/6] M7-AC-1: Testing dqd kernel extract / import / list / inspect / 
 docker image inspect dqd-m7-k79:test >/dev/null
 echo "  kernel extract/import/list/inspect/pack OK"
 
-echo "==> [4/6] M7-AC-1: Full lifecycle loop (up --kernel <name> --gdb -w -> ssh/logs/gdb/info/snapshot/reset/stop/ps -a/start/down)"
+echo "==> [4/6] M7-AC-1: Full lifecycle loop (up --kernel <name> --gdb -w -> ssh/logs/gdb/info/snapshot/stop/ps -a/start/down)"
 "${DQD_BIN}" --no-update up --kernel k79 --cmdline nokaslr --gdb -w ubuntu/24.04
 kver=$("${DQD_BIN}" --no-update ssh ubuntu/24.04 uname -r)
 echo "  booted kernel via short-name --kernel k79: ${kver}"
@@ -98,7 +94,7 @@ tail_lines=$("${DQD_BIN}" --no-update logs --tail 5 ubuntu/24.04 2>&1 | wc -l)
 "${DQD_BIN}" --no-update gdb --print-cmd ubuntu/24.04 | grep -q "target remote 127.0.0.1:"
 "${DQD_BIN}" --no-update info --json ubuntu/24.04 | jq -e '.state == "running" and .live_gdb_port != "" and .runtime.cmdline == "nokaslr"' >/dev/null
 
-# Snapshot save -> mutate -> restore -> reset.
+# Snapshot save -> mutate -> restore.
 "${DQD_BIN}" --no-update snapshot save ubuntu/24.04 clean
 "${DQD_BIN}" --no-update ready ubuntu/24.04 --timeout 60s >/dev/null
 "${DQD_BIN}" --no-update ssh ubuntu/24.04 touch /root/m7-dirty
@@ -108,8 +104,7 @@ if "${DQD_BIN}" --no-update ssh ubuntu/24.04 test -f /root/m7-dirty; then
     echo "FAIL: /root/m7-dirty survived snapshot restore"
     exit 1
 fi
-"${DQD_BIN}" --no-update reset ubuntu/24.04
-"${DQD_BIN}" --no-update ready ubuntu/24.04 --timeout 60s >/dev/null
+"${DQD_BIN}" --no-update snapshot ls --json ubuntu/24.04 | jq -e 'index("clean") != null' >/dev/null
 
 # Stop -> info (stopped) -> ps -a --json -> start (kernel preserved) -> down.
 "${DQD_BIN}" --no-update stop ubuntu/24.04
@@ -121,7 +116,7 @@ kver2=$("${DQD_BIN}" --no-update ssh ubuntu/24.04 uname -r)
 [[ "${kver2}" == "6.8.0-79-generic" ]]
 "${DQD_BIN}" --no-update down ubuntu/24.04
 "${DQD_BIN}" --no-update snapshot ls ubuntu/24.04 | grep -qx "clean"
-echo "  full standalone lifecycle (up -w, ssh flags/exit, logs, gdb, info, snapshot, reset, stop/ps -a/start/down) OK"
+echo "  full standalone lifecycle (up -w, ssh flags/exit, logs, gdb, info, snapshot, stop/ps -a/start/down) OK"
 
 echo "==> [5/6] M7-AC-1: Testing dqd builder prebuild + vm + validate (1-command custom v2 VM image with dqd-agent)"
 "${DQD_BIN}" builder prebuild --list | grep -q "ubuntu"
