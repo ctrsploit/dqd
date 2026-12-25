@@ -4,7 +4,7 @@
 
 ## Runtime Setup
 
-The `dqd` CLI (Go, in `cli/`) is for operating existing environments; it also runs without a repository checkout. Build and development workflows stay in `Makefile`. The legacy bash CLI is kept at `bin/dqd-sh` (deprecated, prints a warning).
+The `dqd` CLI (Go, in `cli/`) runs both v1 and Builder v2 environments without requiring a repository checkout. Build and CI orchestration for repository environments live in `Makefile` (`script/v2_build.sh` for v2, legacy `d2vm` for v1). The legacy bash CLI is kept at `bin/dqd-sh` (deprecated, prints a warning).
 
 ### Install
 
@@ -20,13 +20,13 @@ From a checkout you can also `make cli` and put `bin/dqd` on `PATH` yourself; `s
 ### Start And Connect
 
 ```bash
-dqd list
-dqd ps
-dqd ps vul
-dqd info runc/v1.3.0
-dqd up runc/v1.3.0
-ssh dqd-runc-v1.3.0
-dqd down runc/v1.3.0
+dqd list                          # component summary (--v2, --search, --all, --json)
+dqd up -w ubuntu/24.04            # start and wait until ready
+dqd ssh ubuntu/24.04              # interactive shell (uses dqd-agent when enabled, falls back to SSH)
+dqd ps                            # running environments (use -a to include stopped)
+dqd stop ubuntu/24.04             # stop while keeping container & writable disk state
+dqd start ubuntu/24.04            # resume stopped container
+dqd down ubuntu/24.04             # remove container and active writable disk state
 ```
 
 SSH aliases use the image name from each environment's `.env` with a `dqd-` prefix. For example, `runc/v1.3.0` uses `ssh dqd-runc-v1.3.0`.
@@ -60,20 +60,34 @@ All three produce the same self-contained binary: the config snapshot (`cli/inte
 ### Use
 
 ```bash
-dqd list                       # component summary, offline from the embedded snapshot
-dqd list runc                  # expand one component to its environment paths
-dqd list --all                 # full dump (grep-friendly)
-dqd up ubuntu/24.04            # materialize config -> docker compose up -d
-dqd ready ubuntu/24.04         # wait for the VM's SSH endpoint
-dqd ssh ubuntu/24.04           # interactive shell (no sshpass needed)
-dqd ssh ubuntu/24.04 -- uname -a
-dqd scp ./file ubuntu/24.04:/root/file    # upload (env:path marks the VM side, like scp)
-dqd scp ubuntu/24.04:/root/file ./file    # download (-r for directories)
-dqd ps
-dqd down ubuntu/24.04
+# Common workflow
+dqd list                                      # component summary, offline from embedded snapshot
+dqd list runc                                 # expand one component (also: --v2, --search <q>, --all, --json)
+dqd up -w ubuntu/24.04                        # start and wait for readiness (works for clusters too)
+dqd ready ubuntu/24.04                        # wait for dqd-agent or SSH readiness
+dqd ssh ubuntu/24.04                          # interactive shell (no sshpass needed)
+dqd ssh ubuntu/24.04 uname -a                 # run a remote command (preserves remote exit code)
+dqd scp ./file ubuntu/24.04:/root/file        # upload (env:path marks the VM side; -r for directories)
+dqd scp ubuntu/24.04:/root/file ./file        # download
+dqd logs -f ubuntu/24.04                      # QEMU serial console & runtime logs (--tail, --service)
+dqd info ubuntu/24.04                         # image, ports, v2 overrides, snapshots, live status (--json)
+dqd ps -a                                     # running and stopped environments (--json)
+dqd stop ubuntu/24.04 && dqd start ubuntu/24.04
+dqd down ubuntu/24.04                         # stop, remove containers, and clear active writable disk
+
+# v2 kernel research, snapshots, custom builds & whole-disk export (host only needs Docker)
+dqd kernel extract --name k79 --from-image ghcr.io/ctrsploit/cve-2026-23111_6.8.0-79:ctr_v0.1.0
+dqd kernel import --name myk --kernel-image ./bzImage --vmlinux ./vmlinux --version 6.8.0-custom
+dqd up -w --kernel k79 --cmdline nokaslr --gdb ubuntu/24.04
+dqd gdb ubuntu/24.04                          # attach host gdb to the live QEMU GDB stub
+dqd snapshot save ubuntu/24.04 clean          # save / restore / list / rm v2 writable disk snapshots
+dqd snapshot restore ubuntu/24.04 clean
+dqd builder prebuild --profile ubuntu -o Dockerfile
+dqd builder vm --from ghcr.io/ctrsploit/ubuntu-24.04:ctr_v0.5.1 -t my-vm:v2 --enable-agent
+dqd builder export --from ghcr.io/ctrsploit/ubuntu-24.04:v0.5.1 -o ubuntu-24.04.qcow2
 ```
 
-The binary is stateless: running environments are discovered from the docker daemon via compose project labels, and SSH uses the dqd key (authorized in every image) with the environment's catalog credentials as fallback.
+The binary is stateless: running and stopped environments are discovered from the docker daemon via compose project labels. `dqd kernel` and `dqd builder` forward work to the unprivileged offline `ghcr.io/ctrsploit/dqd-builder` container (`--network=none --cap-drop=ALL`), keeping `cli/go.mod` free of build toolchains or CGo dependencies. For v2 images with `dqd-agent` enabled, `dqd ready`/`ssh`/`scp` use the `virtio-serial` channel and fall back silently to SSH/SFTP when unavailable (or when `DQD_NO_AGENT=1` is set).
 
 ### Remote Updates
 
@@ -85,7 +99,7 @@ remote config differs for ubuntu/24.04 (embedded f365dfeb, remote a1994be)
 ```
 
 - `dqd update` refreshes the remote catalog and re-fetches remote-cached environments; `dqd update --check` only reports differences.
-- Environment variables: `DQD_RAW_BASE` (raw-content mirror, e.g. a ghproxy prefix), `DQD_REF` (git ref, default `main`), `GITHUB_TOKEN` (private forks), `DQD_CACHE`/`DQD_CONFIG` (cache and config dirs), `--no-update` (never contact the remote for this run).
+- Environment variables: `DQD_RAW_BASE` (raw-content mirror, e.g. a ghproxy prefix), `DQD_REF` (git ref, default `main`), `GITHUB_TOKEN` (private forks), `DQD_CACHE`/`DQD_CONFIG` (cache and config dirs), `DQD_BUILDER_IMAGE` (override `dqd-builder` image), `DQD_V2_RUNTIME_IMAGE` (override v2 QEMU runtime image), `DQD_NO_AGENT=1` (force SSH fallback), `--no-update` (never contact the remote for this run).
 
 ### Catalog
 

@@ -3,17 +3,29 @@ This file defines repository-specific rules for autonomous coding agents.
 ## 1) Repository overview
 - Build orchestration is centralized in `Makefile`.
 - CI workflow is `.github/workflows/make.yml`.
-- Repository-local skills live in `.agents/skills/` (Agent Skills open standard):
-  - `.agents/skills/dqd-use/SKILL.md` for operating existing environments.
-  - `.agents/skills/dqd-dev/SKILL.md` for developing dqd, migrating environments, and changing ports/CI/build logic.
+- Repository-local skills live in `.agents/skills/` (the single physical source; `.claude/skills`, `.codex/skills`, and `.opencode/skills` are symlinks to it, and `CLAUDE.md` is a symlink to this file):
+  - `.agents/skills/dqd-use/SKILL.md` for operating existing environments with the `dqd` CLI.
+  - `.agents/skills/dqd-dev/SKILL.md` for developing dqd, migrating environments, authoring v2 environments, and changing ports/CI/build logic.
+  - `.agents/skills/dqd-verify/SKILL.md` for filling `<!-- VERIFY -->` placeholders in README files with live runtime output.
+- Go modules and Builder v2 components:
+  - `builder/spec/`: Core v2.0 `vm-manifest.json` and `kernel-meta.json` contract (zero external dependencies).
+  - `builder/`: rootless streaming Builder v2 engine (`dqd-builder`, `dqd-tar2ext4`, `internal/exporter` BIOS/UEFI whole-disk exporter, `Dockerfile.builder`, `test/verify_*.sh`).
+  - `runtime/`: v2 QEMU launcher (`dqd-launch`), static `micro-initramfs` (`dqd-init`), and optional `virtio-serial` guest agent (`dqd-agent`).
+  - `cli/`: standalone Go `dqd` CLI (Docker-style 3-tier commands + unprivileged container-forwarded `dqd kernel` and `dqd builder`; must stay free of build toolchains and CGo).
+  - `dqd/v2/` (`ghcr.io/ctrsploit/dqd:ctr_v2.*`) and `dqd/v2-builder/` (`ghcr.io/ctrsploit/dqd-builder:ctr_v2.*`): multi-arch v2 runtime and unprivileged builder container definitions.
+  - `script/v2_build.sh`: Makefile bridge for `BUILDER=v2` (`vm`, `dqd`, `push-dqd`).
 - Versioned environment directories include:
-  - `ubuntu/24.04`
-  - `runc/v1.2.5`
+  - `ubuntu/24.04` (`BUILDER=v2`)
+  - `runc/v1.5.2` (`BUILDER=v2`), `runc/v1.2.5` (v1)
+  - `docker/v29.4.1` (`BUILDER=v2`)
   - `containerd/v2.0.3`
-  - `dqd/v0.4.0`
-  - `kubernetes/v1.32.2/containerd/v2.0.3/base`
-- Every environment loads config from `<ENV>/.env`.
-- Main generated artifact is `<ENV>/vm.qcow2` (gitignored by `*.qcow2`).
+  - `dqd/v0.4.0` (v1 runtime), `dqd/v2` (v2 runtime), `dqd/v2-builder` (v2 builder)
+  - `kubernetes/v1.34.0/containerd/v2.1.4/{base,cluster}` (`BUILDER=v2`)
+- Standard environment layout: `<ENV>/.env`, `Dockerfile`, `docker-compose.yml`, `docker-compose.kvm.yml`, `ssh`, `README.md` (no `docker_archive`-specific `docker-compose.swr-mirror.yml` or `scp` files).
+- Use `ENV=<env-path>` (not `DIR=<env-path>`) in docs and commands; use registry `ghcr.io/ctrsploit` and base on `dqd` images (never `docker_archive`).
+- Leave `<!-- VERIFY -->` placeholders in environment `README.md` runtime outputs until CI builds the image (then fill via `dqd-verify`).
+- Every environment loads config from `<ENV>/.env` (`BUILDER=v1` by default, `BUILDER=v2` opts into rootless Builder v2).
+- Generated artifacts: `<ENV>/vm.qcow2` (v1, gitignored by `*.qcow2`) and `<ENV>/.v2-{bundle,oci,work}` (v2, gitignored).
 - Run commands from repository root unless explicitly documented otherwise.
 ## 2) Canonical build/lint/test commands
 ### 2.1 Discovery and preflight
@@ -36,11 +48,11 @@ make dbg ENV=<env-path>
 make all ENV=<env-path>
 ```
 Intent:
-- `ctr`: build container image for selected env (`build.sh` if present).
-- `vm`: convert image to `vm.qcow2` and sparsify.
-- `dqd`: build DQD image using generated `vm.qcow2`.
-- `dbg`: debug flow with `nokaslr` kernel argument.
-- `all`: run `env clean ctr vm dqd push post-clean generate_ssh_config`.
+- `ctr`: build container image for selected env (`build.sh` if present; passes `REGISTRY`/`NAMESPACE` build-args for `BUILDER=v2`).
+- `vm`: v1 converts image to `vm.qcow2` + sparsifies; v2 compiles rootless `.v2-bundle/` offline via `dqd-builder` (`--network=none --cap-drop=ALL`).
+- `dqd`: v1 packages `vm.qcow2` onto `dqd/workspace`; v2 packs a deterministic multi-layer OCI layout (`.v2-oci/`) onto `DQD_V2_RUNTIME_IMAGE`.
+- `dbg`: v1 debug flow with `nokaslr` kernel argument (v2 environments use runtime `dqd up --gdb --cmdline nokaslr` instead).
+- `all`: run `env check-ssh-ports clean ctr vm dqd push post-clean generate_ssh_config`.
 ### 2.3 Push and cleanup helpers
 ```bash
 make push-ctr ENV=<env-path>
@@ -52,8 +64,8 @@ make generate_ssh_config
 make check-ssh-ports
 ```
 Notes:
-- `push` depends on `push-ctr` and `push-dqd`.
-- `clean` removes `<ENV>/vm.qcow2`.
+- `push` depends on `push-ctr` and `push-dqd` (for `BUILDER=v2`, `push-dqd` uses `dqd-builder push` with cross-repo blob mount).
+- `clean` removes `<ENV>/vm.qcow2` and `<ENV>/.v2-{bundle,oci,work}`.
 - `post-clean` removes `<ENV>/1` after `clean`.
 - `check-ssh-ports` verifies SSH host ports are unique across all environments.
 
@@ -80,25 +92,33 @@ make ci ENV=containerd/v2.0.3
 make ci ENV=containerd/v2.0.3 CI_MAKE_TARGETS="ctr"
 make ci ENV=runc/v1.2.5 CI_MAKE_TARGETS="clean ctr"
 ```
-### 2.5 Single test execution (important)
-There is no in-tree unit-test framework (no pytest/go test/jest).
-Use `make ci` with one narrow target as the single-test unit:
+### 2.5 Testing (Go modules and environment targets)
+Go unit tests cover all four in-tree Go modules:
+```bash
+(cd builder/spec && go test ./...)
+(cd builder && go test ./...)
+(cd runtime && go test ./...)
+(cd cli && go test ./...)
+```
+Optional E2E verification scripts for Builder v2 live under `builder/test/verify_*.sh` (for example `verify_m6.sh`, `verify_m7.sh`, `verify_m8.sh`).
+
+For individual environment changes, use `make ci` with one narrow target:
 ```bash
 make ci ENV=<env-path> CI_MAKE_TARGETS="<single-target>"
 ```
 Typical single checks:
 - build-only: `CI_MAKE_TARGETS="ctr"`
 - vm-only: `CI_MAKE_TARGETS="vm"` (requires built image)
-- dqd-only: `CI_MAKE_TARGETS="dqd"` (requires `<ENV>/vm.qcow2`)
+- dqd-only: `CI_MAKE_TARGETS="dqd"` (requires `<ENV>/vm.qcow2` or `<ENV>/.v2-bundle`)
 - cleanup-only: `CI_MAKE_TARGETS="clean"`
 ### 2.6 Lint/format status
 Current repository state:
 - no `make lint` target
 - no `make fmt` target
-- no dedicated standalone unit-test target
+- Go code uses standard `gofmt` / `go vet` / `go test`
 Agent policy:
-- do not invent non-existent commands
-- validate using the smallest real target that covers your change
+- do not invent non-existent `make` targets
+- validate using the smallest real target plus relevant `go test` packages and `make check-catalog check-ssh-ports`
 Optional syntax checks:
 ```bash
 bash -n kubernetes/v1.32.2/containerd/v2.0.3/base/build.sh
@@ -197,7 +217,8 @@ If these files are added later:
 - Run `make env ENV=<env-path>` as env-specific preflight.
 - Run the narrowest validating command for changed scope.
 - Run `make check-ssh-ports` after adding or changing an SSH port mapping.
+- Run `make generate-catalog` and `make check-catalog` whenever environment files change.
 - Keep docs/examples synchronized with actual behavior.
-- Never commit generated artifacts (for example `*.qcow2`).
+- Never commit generated artifacts (for example `*.qcow2` or `.v2-{bundle,oci,work}`).
 - Preserve existing image/tag naming unless explicitly requested.
 - If you add or change targets, update `make help` text accordingly.

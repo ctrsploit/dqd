@@ -128,6 +128,27 @@ The `.env` entry:
 KERNEL=false
 ```
 
+### Builder v2 Environments (`BUILDER=v2`)
+
+New or migrated environments can opt into rootless Builder v2 (`script/v2_build.sh` + `ghcr.io/ctrsploit/dqd-builder` + `ghcr.io/ctrsploit/dqd:ctr_v2.*`) by setting `BUILDER=v2` in `<ENV>/.env` (v1 `d2vm` remains the default when omitted).
+
+Key `.env` variables consumed by `script/v2_build.sh`:
+
+- `BUILDER=v2`: switches `make vm`, `make dqd`, and `make push-dqd` to the unprivileged streaming pipeline (zero `--privileged`, zero `docker.sock` inside builder, zero `libguestfs`/`virt-sparsify`).
+- `V2_PARENT_ENV`: relative path to parent v2 env (e.g. `ubuntu/24.04`) for incremental logical layer diffing and cross-repo GHCR blob mounting.
+- `V2_KERNEL_ENV`: relative path to a separate env providing the kernel bundle (e.g. for CVE kernel labs or K8s nodes inheriting a base kernel).
+- `V2_SHARED_DATA_ENV`: relative path to an existing v2 env providing seeded non-overlay `ext4` data disks (e.g. `cluster/worker` setting `V2_SHARED_DATA_ENV=kubernetes/v1.34.0/containerd/v2.1.4/cluster/master` to share `/var/lib/containerd`).
+- `V2_DATA_MOUNTS`: comma-separated real `ext4` runtime data mount specs in `<id>:<mountpoint>[:empty|:seeded]` format (e.g. `docker:/var/lib/docker:empty`, `containerd:/var/lib/containerd:seeded`; `/var/lib/{docker,containerd,containers}` are auto-detected by default, so this is only needed for overrides or custom paths).
+- `V2_ENABLE_AGENT=true` and optional `V2_READY_PROBES`: inject static `dqd-agent` (`virtio-serial`) for fast readiness/exec/scp.
+- `V2_ARCH` (`amd64`|`arm64`), `V2_STORAGE_MODE` (`layered_overlay`|`single_ext4`), `V2_FORMAT` (`erofs`|`squashfs`|`ext4`|`qcow2`), `V2_LAYER_ID`, `V2_HOSTNAME`, `V2_CTR_VERSION`.
+
+Notes for v2 environments and Go module changes:
+
+- `KERNEL=true/false` is a v1 `d2vm` knob and does not apply to `BUILDER=v2` (v2 extracts the kernel directly from the container image or `V2_KERNEL_ENV`).
+- `make clean ENV=<env-path>` removes `.v2-bundle`, `.v2-oci`, and `.v2-work`; never commit `.v2-*` directories.
+- Whenever any `<ENV>/.env`, `docker-compose*.yml`, or environment directory changes, run `make generate-catalog` and commit `catalog.json` + `cli/internal/embedded/live/` together (`make check-catalog` enforces freshness).
+- Whenever Go code under `builder/`, `runtime/`, or `cli/` changes, run all affected Go module tests (`(cd builder/spec && go test ./...)`, `(cd builder && go test ./...)`, `(cd runtime && go test ./...)`, `(cd cli && go test ./...)`) and keep `cli/go.mod` free of build toolchains or CGo.
+
 ### VERSION bump rules
 
 CI (`.github/workflows/make.yml`) has **no `pull_request` trigger** — it runs only on `push` to `main` (plus `workflow_dispatch`) whose diff contains a `^VERSION=` change in some `**/.env`. So CI never runs on an open PR branch; it runs only when the merge commit lands on `main` and that merge introduces/changes a `VERSION=` line. Whether a fix needs a `VERSION` bump therefore depends on whether the env's `.env` has already landed on `main`:
