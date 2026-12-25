@@ -1801,6 +1801,26 @@
       "compose_hash": "sha256:8c447db7ae19c4ae71a7ef4055642882ca20db9c1268b6d548b53c9951ec6c0a"
     },
     {
+      "path": "containerd/v2.4.4",
+      "has_compose": true,
+      "image": "ghcr.io/ctrsploit/containerd-v2.4.4:v0.1.0",
+      "env_image": "containerd-v2.4.4",
+      "env_version": "v0.1.0",
+      "ports": [
+        "24400:22"
+      ],
+      "ssh_port": "24400",
+      "ssh_user": "root",
+      "ssh_password": "root",
+      "project": "containerd-2-4-4",
+      "has_kvm": true,
+      "services": [
+        "vm"
+      ],
+      "builder_version": 2,
+      "compose_hash": "sha256:563149ab8b50a689c6871f0d8ea75649a2cdcf3b20d278c875c9e3715ae36d88"
+    },
+    {
       "path": "cri-o/v1.20.9",
       "has_compose": true,
       "image": "ghcr.io/ctrsploit/cri-o-v1.20.9:v0.1.0",
