@@ -5819,6 +5819,27 @@
       "compose_hash": "sha256:dbf5eabb36b1ba76aad199c3f8d5307211ce238b27cd95eddd42d751a56f0033"
     },
     {
+      "path": "kubernetes/v1.37.2/containerd/v2.4.4/init",
+      "has_compose": true,
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.4_init:v0.1.0",
+      "env_image": "kubernetes-v1.37.2_containerd-v2.4.4_init",
+      "env_version": "v0.1.0",
+      "ports": [
+        "13724:22",
+        "13725:6443"
+      ],
+      "ssh_port": "13724",
+      "ssh_user": "root",
+      "ssh_password": "root",
+      "project": "kubernetes-1-37-2-containerd-2-4-4",
+      "has_kvm": true,
+      "services": [
+        "vm"
+      ],
+      "builder_version": 2,
+      "compose_hash": "sha256:39b6bc106fbf8805b26fda53238127dc85fe3d5cea93387f75ab4946ce821781"
+    },
+    {
       "path": "nerdctl/v0.10.0",
       "has_compose": true,
       "image": "ghcr.io/ctrsploit/nerdctl-v0.10.0:v0.1.0",

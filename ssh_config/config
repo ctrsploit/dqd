@@ -1540,3 +1540,6 @@ Host dqd-docker-v29.10.2
 
 Host dqd-podman-v6.2.1
     Port 62100
+
+Host dqd-kubernetes-v1.37.2_containerd-v2.4.4_init
+    Port 13724
