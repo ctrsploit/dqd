@@ -3,9 +3,10 @@ This file defines repository-specific rules for autonomous coding agents.
 ## 1) Repository overview
 - Build orchestration is centralized in `Makefile`.
 - CI workflow is `.github/workflows/make.yml`.
-- Repository-local skills live in `.agents/skills/` (Agent Skills open standard):
-  - `.agents/skills/dqd-use/SKILL.md` for operating existing environments.
+- Repository-local skills live in `.agents/skills/` (the single physical source; `.claude/skills`, `.codex/skills`, and `.opencode/skills` are symlinks to it, and `CLAUDE.md` is a symlink to this file):
+  - `.agents/skills/dqd-use/SKILL.md` for operating existing environments with the `dqd` CLI.
   - `.agents/skills/dqd-dev/SKILL.md` for developing dqd, migrating environments, authoring v2 environments, and changing ports/CI/build logic.
+  - `.agents/skills/dqd-verify/SKILL.md` for filling `<!-- VERIFY -->` placeholders in README files with live runtime output.
 - Go modules and Builder v2 components:
   - `builder/spec/`: Core v2.0 `vm-manifest.json` and `kernel-meta.json` contract (zero external dependencies).
   - `builder/`: rootless streaming Builder v2 engine (`dqd-builder`, `dqd-tar2ext4`, `internal/exporter` BIOS/UEFI whole-disk exporter, `Dockerfile.builder`, `test/verify_*.sh`).
@@ -20,6 +21,9 @@ This file defines repository-specific rules for autonomous coding agents.
   - `containerd/v2.0.3`
   - `dqd/v0.4.0` (v1 runtime), `dqd/v2` (v2 runtime), `dqd/v2-builder` (v2 builder)
   - `kubernetes/v1.34.0/containerd/v2.1.4/{base,cluster}` (`BUILDER=v2`)
+- Standard environment layout: `<ENV>/.env`, `Dockerfile`, `docker-compose.yml`, `docker-compose.kvm.yml`, `ssh`, `README.md` (no `docker_archive`-specific `docker-compose.swr-mirror.yml` or `scp` files).
+- Use `ENV=<env-path>` (not `DIR=<env-path>`) in docs and commands; use registry `ghcr.io/ctrsploit` and base on `dqd` images (never `docker_archive`).
+- Leave `<!-- VERIFY -->` placeholders in environment `README.md` runtime outputs until CI builds the image (then fill via `dqd-verify`).
 - Every environment loads config from `<ENV>/.env` (`BUILDER=v1` by default, `BUILDER=v2` opts into rootless Builder v2).
 - Generated artifacts: `<ENV>/vm.qcow2` (v1, gitignored by `*.qcow2`) and `<ENV>/.v2-{bundle,oci,work}` (v2, gitignored).
 - Run commands from repository root unless explicitly documented otherwise.
