@@ -29,24 +29,50 @@ $ ./ssh
 
 ```shell
 $ kubectl --kubeconfig=kubeconfig get pods -A
-<!-- VERIFY -->
+NAMESPACE     NAME                                                         READY   STATUS    RESTARTS      AGE
+kube-system   coredns-559f6c778d-8shls                                     0/1     Pending   0             17m
+kube-system   coredns-559f6c778d-9jngw                                     0/1     Pending   0             17m
+kube-system   etcd-kubernetes-1-37-2-containerd-2-4-4                      1/1     Running   1 (51s ago)   17m
+kube-system   kube-apiserver-kubernetes-1-37-2-containerd-2-4-4            1/1     Running   1 (51s ago)   17m
+kube-system   kube-controller-manager-kubernetes-1-37-2-containerd-2-4-4   1/1     Running   1 (51s ago)   17m
+kube-system   kube-proxy-xr7hh                                             1/1     Running   1 (51s ago)   17m
+kube-system   kube-scheduler-kubernetes-1-37-2-containerd-2-4-4            1/1     Running   1 (51s ago)   17m
 ```
 
 ### versions
 
 ```shell
 root@kubernetes-1-37-2-containerd-2-4-4:~# helm version
-<!-- VERIFY -->
+version.BuildInfo{Version:"v3.18.4", GitCommit:"d80839cf37d860c8aa9a0503fe463278f26cd5e2", GitTreeState:"clean", GoVersion:"go1.24.4"}
 root@kubernetes-1-37-2-containerd-2-4-4:~# kubectl version
-<!-- VERIFY -->
+Client Version: v1.37.2
+Kustomize Version: v5.8.1
+Server Version: v1.37.2
 root@kubernetes-1-37-2-containerd-2-4-4:~# containerd --version
-<!-- VERIFY -->
+containerd github.com/containerd/containerd/v2 v2.4.4 575b6ec1f834632945ce544c157809932e75af95
 root@kubernetes-1-37-2-containerd-2-4-4:~# runc --version
-<!-- VERIFY -->
+runc version 1.6.1
+commit: v1.6.1-0-g37b7bd4e
+spec: 1.3.0
+go: go1.26.12
+libseccomp: 2.6.2
+libpathrs: 0.2.7
 root@kubernetes-1-37-2-containerd-2-4-4:~# cat /etc/os-release
-<!-- VERIFY -->
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="24.04"
+VERSION="24.04.5 LTS (Noble Numbat)"
+VERSION_CODENAME=noble
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=noble
+LOGO=ubuntu-logo
 root@kubernetes-1-37-2-containerd-2-4-4:~# uname -a
-<!-- VERIFY -->
+Linux kubernetes-1-37-2-containerd-2-4-4 6.8.0-163-generic #163-Ubuntu SMP PREEMPT_DYNAMIC Mon Dec  7 15:11:42 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
 ```
 
 ## build
