@@ -5819,6 +5819,27 @@
       "compose_hash": "sha256:dbf5eabb36b1ba76aad199c3f8d5307211ce238b27cd95eddd42d751a56f0033"
     },
     {
+      "path": "kubernetes/v1.37.2/containerd/v2.4.4/calico/default",
+      "has_compose": true,
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.4_calico:v0.1.0",
+      "env_image": "kubernetes-v1.37.2_containerd-v2.4.4_calico",
+      "env_version": "v0.1.0",
+      "ports": [
+        "13726:22",
+        "13727:6443"
+      ],
+      "ssh_port": "13726",
+      "ssh_user": "root",
+      "ssh_password": "root",
+      "project": "kubernetes-1-37-2-containerd-2-4-4-calico",
+      "has_kvm": true,
+      "services": [
+        "vm"
+      ],
+      "builder_version": 2,
+      "compose_hash": "sha256:cf10bfea57ee77a58bc83b6aa8009faecf2210e1249adaa83cad50e0bc66b802"
+    },
+    {
       "path": "kubernetes/v1.37.2/containerd/v2.4.4/init",
       "has_compose": true,
       "image": "ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.4_init:v0.1.0",
