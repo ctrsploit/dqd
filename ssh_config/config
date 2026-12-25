@@ -850,6 +850,9 @@ Host dqd-runc-v1.0.0-rc94
 Host dqd-runc-v1.0.0-rc95
     Port 10095
 
+Host dqd-runc-v1.6.1
+    Port 16101
+
 Host dqd-runc-v1.5.2
     Port 15102
 
