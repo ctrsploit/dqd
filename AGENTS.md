@@ -195,12 +195,12 @@ Port design conventions:
 - Keep dependencies explicit and deterministic.
 - Do not silently change image tag naming conventions.
 ## 5) CI workflow conventions
-- Workflow file: `.github/workflows/make.yml`.
+- Workflow file: `.github/workflows/make.yml` (dependency resolver: `script/ci_dag.py`, unit tests: `script/test_ci_dag.py`).
 - Triggers:
   - `push` to `main` when `**/.env` changes
   - `workflow_dispatch` with optional `base_sha` and `head_sha`
-- CI detects `VERSION=` changes in `.env` files and builds only impacted env dirs.
-- Preserve selective-build behavior when editing workflow logic.
+- CI detects `VERSION=` changes in `.env` files, derives intra-PR dependencies from `.env` (`V2_PARENT_ENV`, `V2_KERNEL_ENV`, `V2_SHARED_DATA_ENV`, `CI_DQD_BUILDER`), `Dockerfile` (`FROM` / `COPY --from`), and `dqd/v2`, and executes topological waves (`wave-0`..`wave-7`) so dependent image chains can merge and build in one PR while independent targets in the same wave run in parallel.
+- Preserve selective-build and DAG-wave behavior when editing workflow logic; validate resolver changes with `python3 -m unittest -v script/test_ci_dag.py`.
 ## 6) Cursor/Copilot rule integration
 Checked locations:
 - `.cursorrules`

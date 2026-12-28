@@ -25,15 +25,15 @@ jobs:
   detect-version-change:
     runs-on: ubuntu-latest
     outputs:
-      changed: ${{ steps.collect.outputs.changed }}
-      matrix: ${{ steps.collect.outputs.matrix }}
+      wave_count: ${{ steps.collect.outputs.wave_count }}
+      waves: ${{ steps.collect.outputs.waves }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Collect .env paths with VERSION changes
+      - name: Resolve DAG build waves for VERSION changes
         id: collect
         shell: bash
         run: |
@@ -48,9 +48,11 @@ jobs:
             HEAD_SHA="${HEAD_SHA:-${{ github.sha }}}"
 
             if [[ -z "${BASE_SHA}" ]]; then
-              echo "workflow_dispatch without base_sha: skipping make job"
-              echo "changed=false" >> "${GITHUB_OUTPUT}"
-              echo 'matrix=[]' >> "${GITHUB_OUTPUT}"
+              echo "workflow_dispatch without base_sha: skipping build waves"
+              python3 script/ci_dag.py \
+                --max-waves 8 \
+                --github-output "${GITHUB_OUTPUT}" \
+                --github-summary "${GITHUB_STEP_SUMMARY}"
               exit 0
             fi
           fi
@@ -62,56 +64,75 @@ jobs:
           git rev-parse --verify "${BASE_SHA}^{commit}" >/dev/null
           git rev-parse --verify "${HEAD_SHA}^{commit}" >/dev/null
 
-          mapfile -t ENV_FILES < <(git diff --name-only --diff-filter=AMR -G '^VERSION=' "${BASE_SHA}" "${HEAD_SHA}" -- '**/.env' ':!builder/**' ':!runtime/**' ':!docs/**')
+          git diff --name-only --diff-filter=AMR -G '^VERSION=' \
+            "${BASE_SHA}" "${HEAD_SHA}" -- '**/.env' ':!builder/**' ':!runtime/**' ':!docs/**' \
+            | python3 script/ci_dag.py \
+                --max-waves 8 \
+                --env-files-stdin \
+                --github-output "${GITHUB_OUTPUT}" \
+                --github-summary "${GITHUB_STEP_SUMMARY}" \
+                --json
 
-          declare -A ENV_DIRS=()
-          for file in "${ENV_FILES[@]}"; do
-            dir="$(dirname "${file}")"
-            # Cluster envs (kubernetes master+worker) must build in a single
-            # job: the worker's kubeadm join targets the master's buildkit
-            # sandbox at 10.0.2.16 on the same docker daemon. Collapse the two
-            # sub-env dirs into their parent cluster dir.
-            case "${dir}" in
-              */cluster/master|*/cluster/worker)
-                ENV_DIRS["${dir%/*}"]=1
-                ;;
-              *)
-                ENV_DIRS["${dir}"]=1
-                ;;
-            esac
-          done
-
-          if [[ ${#ENV_DIRS[@]} -eq 0 ]]; then
-            echo "changed=false" >> "${GITHUB_OUTPUT}"
-            echo 'matrix=[]' >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-
-          MATRIX_JSON="$(printf '%s\n' "${!ENV_DIRS[@]}" | sort | jq -R . | jq -cs .)"
-          echo "changed=true" >> "${GITHUB_OUTPUT}"
-          echo "matrix=${MATRIX_JSON}" >> "${GITHUB_OUTPUT}"
-
-  make-all:
-    runs-on: ubuntu-latest
+  wave-0:
     needs: detect-version-change
-    if: needs.detect-version-change.outputs.changed == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        env_path: ${{ fromJson(needs.detect-version-change.outputs.matrix) }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+    if: fromJson(needs.detect-version-change.outputs.wave_count) > 0
+    uses: ./.github/workflows/make-wave.yml
+    with:
+      env_paths: ${{ toJson(fromJson(needs.detect-version-change.outputs.waves)[0]) }}
+    secrets: inherit
 
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+  wave-1:
+    needs: [detect-version-change, wave-0]
+    if: fromJson(needs.detect-version-change.outputs.wave_count) > 1
+    uses: ./.github/workflows/make-wave.yml
+    with:
+      env_paths: ${{ toJson(fromJson(needs.detect-version-change.outputs.waves)[1]) }}
+    secrets: inherit
 
-      - name: Run CI make targets
-        env:
-          GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: script/ci_run.sh "${{ matrix.env_path }}"
+  wave-2:
+    needs: [detect-version-change, wave-1]
+    if: fromJson(needs.detect-version-change.outputs.wave_count) > 2
+    uses: ./.github/workflows/make-wave.yml
+    with:
+      env_paths: ${{ toJson(fromJson(needs.detect-version-change.outputs.waves)[2]) }}
+    secrets: inherit
+
+  wave-3:
+    needs: [detect-version-change, wave-2]
+    if: fromJson(needs.detect-version-change.outputs.wave_count) > 3
+    uses: ./.github/workflows/make-wave.yml
+    with:
+      env_paths: ${{ toJson(fromJson(needs.detect-version-change.outputs.waves)[3]) }}
+    secrets: inherit
+
+  wave-4:
+    needs: [detect-version-change, wave-3]
+    if: fromJson(needs.detect-version-change.outputs.wave_count) > 4
+    uses: ./.github/workflows/make-wave.yml
+    with:
+      env_paths: ${{ toJson(fromJson(needs.detect-version-change.outputs.waves)[4]) }}
+    secrets: inherit
+
+  wave-5:
+    needs: [detect-version-change, wave-4]
+    if: fromJson(needs.detect-version-change.outputs.wave_count) > 5
+    uses: ./.github/workflows/make-wave.yml
+    with:
+      env_paths: ${{ toJson(fromJson(needs.detect-version-change.outputs.waves)[5]) }}
+    secrets: inherit
+
+  wave-6:
+    needs: [detect-version-change, wave-5]
+    if: fromJson(needs.detect-version-change.outputs.wave_count) > 6
+    uses: ./.github/workflows/make-wave.yml
+    with:
+      env_paths: ${{ toJson(fromJson(needs.detect-version-change.outputs.waves)[6]) }}
+    secrets: inherit
+
+  wave-7:
+    needs: [detect-version-change, wave-6]
+    if: fromJson(needs.detect-version-change.outputs.wave_count) > 7
+    uses: ./.github/workflows/make-wave.yml
+    with:
+      env_paths: ${{ toJson(fromJson(needs.detect-version-change.outputs.waves)[7]) }}
+    secrets: inherit
