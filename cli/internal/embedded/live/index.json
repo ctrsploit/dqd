@@ -1,5 +1,5 @@
 {
-  "commit": "e7421097a743298c938e3e7502feefdb35a29805",
+  "commit": "d479f3b3d00112cd97285a4de088bb351215e684",
   "envs": [
     {
       "path": "bubblewrap/v0.13.1",
@@ -10056,7 +10056,7 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:bd7da432da5fa079ec2d8bad2039759ba50403d1892f78fc875bb4baebec89d8"
+      "compose_hash": "sha256:1ebe7229fb856ef9ecf93cf6b5cefec2f6d66bb9cf6cf6eac81c2c2103229a13"
     },
     {
       "path": "vul/cve-2026-52910",
@@ -10076,7 +10076,7 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:0325a8256ed74a2756b43cd99342e8d62cf52e22ecccd489bd5f6105270ac9e9"
+      "compose_hash": "sha256:c3fbb9e068b10367a5c91c0fbfa9c0c71101e90f1961e211cf59783edc605264"
     },
     {
       "path": "vul/cve-2026-53488-fix",
