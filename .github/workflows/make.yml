@@ -26,14 +26,30 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       changed: ${{ steps.collect.outputs.changed }}
-      matrix: ${{ steps.collect.outputs.matrix }}
+      wave_count: ${{ steps.collect.outputs.wave_count }}
+      has_wave_0: ${{ steps.collect.outputs.has_wave_0 }}
+      wave_0: ${{ steps.collect.outputs.wave_0 }}
+      has_wave_1: ${{ steps.collect.outputs.has_wave_1 }}
+      wave_1: ${{ steps.collect.outputs.wave_1 }}
+      has_wave_2: ${{ steps.collect.outputs.has_wave_2 }}
+      wave_2: ${{ steps.collect.outputs.wave_2 }}
+      has_wave_3: ${{ steps.collect.outputs.has_wave_3 }}
+      wave_3: ${{ steps.collect.outputs.wave_3 }}
+      has_wave_4: ${{ steps.collect.outputs.has_wave_4 }}
+      wave_4: ${{ steps.collect.outputs.wave_4 }}
+      has_wave_5: ${{ steps.collect.outputs.has_wave_5 }}
+      wave_5: ${{ steps.collect.outputs.wave_5 }}
+      has_wave_6: ${{ steps.collect.outputs.has_wave_6 }}
+      wave_6: ${{ steps.collect.outputs.wave_6 }}
+      has_wave_7: ${{ steps.collect.outputs.has_wave_7 }}
+      wave_7: ${{ steps.collect.outputs.wave_7 }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Collect .env paths with VERSION changes
+      - name: Resolve DAG build waves for VERSION changes
         id: collect
         shell: bash
         run: |
@@ -48,9 +64,11 @@ jobs:
             HEAD_SHA="${HEAD_SHA:-${{ github.sha }}}"
 
             if [[ -z "${BASE_SHA}" ]]; then
-              echo "workflow_dispatch without base_sha: skipping make job"
-              echo "changed=false" >> "${GITHUB_OUTPUT}"
-              echo 'matrix=[]' >> "${GITHUB_OUTPUT}"
+              echo "workflow_dispatch without base_sha: skipping build waves"
+              python3 script/ci_dag.py \
+                --max-waves 8 \
+                --github-output "${GITHUB_OUTPUT}" \
+                --github-summary "${GITHUB_STEP_SUMMARY}"
               exit 0
             fi
           fi
@@ -62,43 +80,198 @@ jobs:
           git rev-parse --verify "${BASE_SHA}^{commit}" >/dev/null
           git rev-parse --verify "${HEAD_SHA}^{commit}" >/dev/null
 
-          mapfile -t ENV_FILES < <(git diff --name-only --diff-filter=AMR -G '^VERSION=' "${BASE_SHA}" "${HEAD_SHA}" -- '**/.env' ':!builder/**' ':!runtime/**' ':!docs/**')
+          git diff --name-only --diff-filter=AMR -G '^VERSION=' \
+            "${BASE_SHA}" "${HEAD_SHA}" -- '**/.env' ':!builder/**' ':!runtime/**' ':!docs/**' \
+            | python3 script/ci_dag.py \
+                --max-waves 8 \
+                --env-files-stdin \
+                --github-output "${GITHUB_OUTPUT}" \
+                --github-summary "${GITHUB_STEP_SUMMARY}" \
+                --json
 
-          declare -A ENV_DIRS=()
-          for file in "${ENV_FILES[@]}"; do
-            dir="$(dirname "${file}")"
-            # Cluster envs (kubernetes master+worker) must build in a single
-            # job: the worker's kubeadm join targets the master's buildkit
-            # sandbox at 10.0.2.16 on the same docker daemon. Collapse the two
-            # sub-env dirs into their parent cluster dir.
-            case "${dir}" in
-              */cluster/master|*/cluster/worker)
-                ENV_DIRS["${dir%/*}"]=1
-                ;;
-              *)
-                ENV_DIRS["${dir}"]=1
-                ;;
-            esac
-          done
-
-          if [[ ${#ENV_DIRS[@]} -eq 0 ]]; then
-            echo "changed=false" >> "${GITHUB_OUTPUT}"
-            echo 'matrix=[]' >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-
-          MATRIX_JSON="$(printf '%s\n' "${!ENV_DIRS[@]}" | sort | jq -R . | jq -cs .)"
-          echo "changed=true" >> "${GITHUB_OUTPUT}"
-          echo "matrix=${MATRIX_JSON}" >> "${GITHUB_OUTPUT}"
-
-  make-all:
+  wave-0:
     runs-on: ubuntu-latest
     needs: detect-version-change
-    if: needs.detect-version-change.outputs.changed == 'true'
+    if: needs.detect-version-change.outputs.has_wave_0 == 'true'
     strategy:
       fail-fast: false
       matrix:
-        env_path: ${{ fromJson(needs.detect-version-change.outputs.matrix) }}
+        env_path: ${{ fromJson(needs.detect-version-change.outputs.wave_0) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run CI make targets
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: script/ci_run.sh "${{ matrix.env_path }}"
+
+  wave-1:
+    runs-on: ubuntu-latest
+    needs: [detect-version-change, wave-0]
+    if: needs.detect-version-change.outputs.has_wave_1 == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        env_path: ${{ fromJson(needs.detect-version-change.outputs.wave_1) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run CI make targets
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: script/ci_run.sh "${{ matrix.env_path }}"
+
+  wave-2:
+    runs-on: ubuntu-latest
+    needs: [detect-version-change, wave-1]
+    if: needs.detect-version-change.outputs.has_wave_2 == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        env_path: ${{ fromJson(needs.detect-version-change.outputs.wave_2) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run CI make targets
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: script/ci_run.sh "${{ matrix.env_path }}"
+
+  wave-3:
+    runs-on: ubuntu-latest
+    needs: [detect-version-change, wave-2]
+    if: needs.detect-version-change.outputs.has_wave_3 == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        env_path: ${{ fromJson(needs.detect-version-change.outputs.wave_3) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run CI make targets
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: script/ci_run.sh "${{ matrix.env_path }}"
+
+  wave-4:
+    runs-on: ubuntu-latest
+    needs: [detect-version-change, wave-3]
+    if: needs.detect-version-change.outputs.has_wave_4 == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        env_path: ${{ fromJson(needs.detect-version-change.outputs.wave_4) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run CI make targets
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: script/ci_run.sh "${{ matrix.env_path }}"
+
+  wave-5:
+    runs-on: ubuntu-latest
+    needs: [detect-version-change, wave-4]
+    if: needs.detect-version-change.outputs.has_wave_5 == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        env_path: ${{ fromJson(needs.detect-version-change.outputs.wave_5) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run CI make targets
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: script/ci_run.sh "${{ matrix.env_path }}"
+
+  wave-6:
+    runs-on: ubuntu-latest
+    needs: [detect-version-change, wave-5]
+    if: needs.detect-version-change.outputs.has_wave_6 == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        env_path: ${{ fromJson(needs.detect-version-change.outputs.wave_6) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run CI make targets
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: script/ci_run.sh "${{ matrix.env_path }}"
+
+  wave-7:
+    runs-on: ubuntu-latest
+    needs: [detect-version-change, wave-6]
+    if: needs.detect-version-change.outputs.has_wave_7 == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        env_path: ${{ fromJson(needs.detect-version-change.outputs.wave_7) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
