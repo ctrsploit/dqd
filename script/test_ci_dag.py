@@ -224,25 +224,43 @@ class TestCiDag(unittest.TestCase):
         except ImportError:
             self.skipTest("PyYAML not installed")
         repo_root = Path(__file__).resolve().parent.parent
-        wf_path = repo_root / ".github/workflows/make.yml"
-        data = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
-        jobs = data["jobs"]
+        make_wf = yaml.safe_load((repo_root / ".github/workflows/make.yml").read_text(encoding="utf-8"))
+        wave_wf = yaml.safe_load((repo_root / ".github/workflows/make-wave.yml").read_text(encoding="utf-8"))
+
+        # Verify reusable wave workflow contract.
+        self.assertIn("workflow_call", wave_wf[True])
+        self.assertIn("env_paths", wave_wf[True]["workflow_call"]["inputs"])
+        self.assertEqual(wave_wf["permissions"], {"contents": "read", "packages": "write"})
+        self.assertEqual(
+            wave_wf["jobs"]["build"]["strategy"]["matrix"]["env_path"],
+            "${{ fromJson(inputs.env_paths) }}",
+        )
+
+        # Verify caller workflow outputs and wave chain.
+        jobs = make_wf["jobs"]
         detect = jobs["detect-version-change"]
-        detect_outs = detect["outputs"]
+        self.assertEqual(
+            detect["outputs"],
+            {
+                "wave_count": "${{ steps.collect.outputs.wave_count }}",
+                "waves": "${{ steps.collect.outputs.waves }}",
+            },
+        )
         self.assertIn(f"--max-waves {ci_dag.DEFAULT_MAX_WAVES}", detect["steps"][1]["run"])
-        wave_0_steps = jobs["wave-0"]["steps"]
         for i in range(ci_dag.DEFAULT_MAX_WAVES):
-            self.assertEqual(detect_outs[f"has_wave_{i}"], f"${{{{ steps.collect.outputs.has_wave_{i} }}}}")
-            self.assertEqual(detect_outs[f"wave_{i}"], f"${{{{ steps.collect.outputs.wave_{i} }}}}")
             job = jobs[f"wave-{i}"]
             expected_needs = "detect-version-change" if i == 0 else ["detect-version-change", f"wave-{i - 1}"]
             self.assertEqual(job["needs"], expected_needs)
-            self.assertEqual(job["if"], f"needs.detect-version-change.outputs.has_wave_{i} == 'true'")
             self.assertEqual(
-                job["strategy"]["matrix"]["env_path"],
-                f"${{{{ fromJson(needs.detect-version-change.outputs.wave_{i}) }}}}",
+                job["if"],
+                f"fromJson(needs.detect-version-change.outputs.wave_count) > {i}",
             )
-            self.assertEqual(job["steps"], wave_0_steps)
+            self.assertEqual(job["uses"], "./.github/workflows/make-wave.yml")
+            self.assertEqual(
+                job["with"]["env_paths"],
+                f"${{{{ toJson(fromJson(needs.detect-version-change.outputs.waves)[{i}]) }}}}",
+            )
+            self.assertEqual(job["secrets"], "inherit")
 
     def test_old_tag_reference_does_not_create_false_edge(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -283,16 +301,11 @@ class TestCiDag(unittest.TestCase):
                 "waves": [["a"], ["b"]],
                 "wave_count": 2,
             }
-            ci_dag.write_github_outputs(out_file, res, max_waves=4)
+            ci_dag.write_github_outputs(out_file, res)
             lines = dict(line.split("=", 1) for line in out_file.read_text().splitlines())
             self.assertEqual(lines["changed"], "true")
             self.assertEqual(lines["wave_count"], "2")
-            self.assertEqual(lines["has_wave_0"], "true")
-            self.assertEqual(json.loads(lines["wave_0"]), ["a"])
-            self.assertEqual(lines["has_wave_1"], "true")
-            self.assertEqual(json.loads(lines["wave_1"]), ["b"])
-            self.assertEqual(lines["has_wave_2"], "false")
-            self.assertEqual(json.loads(lines["wave_2"]), [])
+            self.assertEqual(json.loads(lines["waves"]), [["a"], ["b"]])
 
     def test_real_repo_kubernetes_chain(self) -> None:
         repo_root = Path(__file__).resolve().parent.parent

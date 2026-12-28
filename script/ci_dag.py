@@ -413,17 +413,14 @@ def render_markdown_summary(result: Dict[str, object]) -> str:
     return "\n".join(lines)
 
 
-def write_github_outputs(path: Path, result: Dict[str, object], max_waves: int) -> None:
-    """Emit wave outputs for GitHub Actions."""
+def write_github_outputs(path: Path, result: Dict[str, object]) -> None:
+    """Emit compact DAG wave outputs for GitHub Actions."""
     waves: List[List[str]] = result["waves"]  # type: ignore[assignment]
     out_lines = [
         f"changed={'true' if result['changed'] else 'false'}",
         f"wave_count={result['wave_count']}",
+        f"waves={json.dumps(waves, separators=(',', ':'))}",
     ]
-    for idx in range(max_waves):
-        wave = waves[idx] if idx < len(waves) else []
-        out_lines.append(f"has_wave_{idx}={'true' if wave else 'false'}")
-        out_lines.append(f"wave_{idx}={json.dumps(wave)}")
     with path.open("a", encoding="utf-8") as fh:
         fh.write("\n".join(out_lines) + "\n")
 
@@ -476,7 +473,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 1
 
     if args.github_output:
-        write_github_outputs(Path(args.github_output), result, max_waves=args.max_waves)
+        write_github_outputs(Path(args.github_output), result)
     if args.github_summary:
         with Path(args.github_summary).open("a", encoding="utf-8") as fh:
             fh.write(render_markdown_summary(result))
