@@ -3804,6 +3804,30 @@
       "compose_hash": "sha256:aa2955b7e85b2c009366716786a1df1b37f30806636ef028a6c134dccb89886b"
     },
     {
+      "path": "kernel/ubuntu-24.04/6.8.0-142",
+      "has_compose": false,
+      "env_image": "kernel-ubuntu-24.04-6.8.0-142",
+      "env_version": "v0.1.0",
+      "ssh_user": "root",
+      "ssh_password": "root",
+      "project": "680-142",
+      "skip_ssh_config": true,
+      "builder_version": 2,
+      "compose_hash": "sha256:1376987ecd652b652db03fa8bcb7ee7f1799693985f86847f60914989dbdafcb"
+    },
+    {
+      "path": "kernel/ubuntu-24.04/6.8.0-146",
+      "has_compose": false,
+      "env_image": "kernel-ubuntu-24.04-6.8.0-146",
+      "env_version": "v0.1.0",
+      "ssh_user": "root",
+      "ssh_password": "root",
+      "project": "680-146",
+      "skip_ssh_config": true,
+      "builder_version": 2,
+      "compose_hash": "sha256:6b84e1c1400f00831909cf30d24fb7ff924c096b04e21238be716df9ecca9833"
+    },
+    {
       "path": "kubernetes/v1.18.2/containerd/v1.3.3/base",
       "has_compose": false,
       "env_image": "kubernetes-v1.18.2_containerd-v1.3.3_base",
@@ -10012,6 +10036,46 @@
         "vm"
       ],
       "compose_hash": "sha256:cf37213e6ce187a4679a0e17fe71d01b1fa13f83ee5ab281ea951c7a9cb79727"
+    },
+    {
+      "path": "vul/cve-2026-52910-fix",
+      "has_compose": true,
+      "image": "ghcr.io/ctrsploit/cve-2026-52910-fix:v0.1.0",
+      "env_image": "cve-2026-52910-fix",
+      "env_version": "v0.1.0",
+      "ports": [
+        "52911:22"
+      ],
+      "ssh_port": "52911",
+      "ssh_user": "root",
+      "ssh_password": "root",
+      "project": "cve-2026-52910-fix",
+      "has_kvm": true,
+      "services": [
+        "vm"
+      ],
+      "builder_version": 2,
+      "compose_hash": "sha256:1ebe7229fb856ef9ecf93cf6b5cefec2f6d66bb9cf6cf6eac81c2c2103229a13"
+    },
+    {
+      "path": "vul/cve-2026-52910",
+      "has_compose": true,
+      "image": "ghcr.io/ctrsploit/cve-2026-52910:v0.1.0",
+      "env_image": "cve-2026-52910",
+      "env_version": "v0.1.0",
+      "ports": [
+        "52910:22"
+      ],
+      "ssh_port": "52910",
+      "ssh_user": "root",
+      "ssh_password": "root",
+      "project": "cve-2026-52910",
+      "has_kvm": true,
+      "services": [
+        "vm"
+      ],
+      "builder_version": 2,
+      "compose_hash": "sha256:c3fbb9e068b10367a5c91c0fbfa9c0c71101e90f1961e211cf59783edc605264"
     },
     {
       "path": "vul/cve-2026-53488-fix",

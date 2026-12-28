@@ -121,6 +121,8 @@ remote config differs for ubuntu/24.04 (embedded f365dfeb, remote a1994be)
 | [ghsa-2phj-cp9f-qq6w](./vul/ghsa-2phj-cp9f-qq6w/) |
 | [cve-2026-53488](./vul/cve-2026-53488/) |
 | [cve-2026-53488-fix](./vul/cve-2026-53488-fix/) |
+| [cve-2026-52910](./vul/cve-2026-52910/) |
+| [cve-2026-52910-fix](./vul/cve-2026-52910-fix/) |
 | [cve-2026-50195](./vul/cve-2026-50195/) |
 | [cve-2026-50195-fix](./vul/cve-2026-50195-fix/) |
 | [cve-2026-46300](./vul/cve-2026-46300/) |
@@ -893,3 +895,10 @@ remote config differs for ubuntu/24.04 (embedded f365dfeb, remote a1994be)
 | image | note |
 |-----|-----|
 | [nvidia-driver-580.105.08](./nvidia-driver/580.105.08/) | unmodified open kernel modules for kernel 6.8.0-101-generic |
+
+### kernel
+
+| image | note |
+|-----|-----|
+| [ubuntu-24.04/6.8.0-146](./kernel/ubuntu-24.04/6.8.0-146/) | Builder v2 kernel bundle: Ubuntu 24.04 `6.8.0-146-generic` (`6.8.0-146.146`, CVE-2026-52910 fix) |
+| [ubuntu-24.04/6.8.0-142](./kernel/ubuntu-24.04/6.8.0-142/) | Builder v2 kernel bundle: Ubuntu 24.04 `6.8.0-142-generic` (`6.8.0-142.142`, pre-CVE-2026-52910 fix) |
