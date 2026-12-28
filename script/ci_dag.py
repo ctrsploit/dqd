@@ -22,12 +22,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
+import posixpath
 import re
 import sys
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 DEFAULT_MAX_WAVES = 8
 DEFAULT_REGISTRY = "ghcr.io"
@@ -52,14 +52,14 @@ VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}|\$([A-Za-z_][
 def normalize_env_dir(raw: str) -> str:
     """Normalize a relative env dir or .env file path."""
     path = raw.strip().replace("\\", "/")
-    while path.startswith("./"):
-        path = path[2:]
-    path = path.rstrip("/")
-    if path == ".env":
+    if not path:
         return ""
-    if path.endswith("/.env"):
-        path = path[:-5]
-    return path
+    norm = posixpath.normpath(path)
+    if norm in (".", ".env"):
+        return ""
+    if norm.endswith("/.env"):
+        norm = norm[:-5]
+    return norm.strip("/")
 
 
 def collapse_cluster_node(env_dir: str) -> str:
@@ -132,14 +132,16 @@ def logical_dockerfile_lines(path: Path) -> List[str]:
     return lines
 
 
-def parse_image_ref(ref: str) -> Tuple[str, str]:
-    """Extract (image_name, tag) from an image reference.
+def parse_image_ref(ref: str) -> Tuple[str, str, str]:
+    """Extract (repo_prefix, image_name, tag) from an image reference.
 
-    Drops any @digest suffix and returns the final path segment as image_name.
+    Drops any @digest suffix. For ``ghcr.io/ctrsploit/foo:ctr_v0.1.0``, returns
+    ``("ghcr.io/ctrsploit", "foo", "ctr_v0.1.0")``. For ``ubuntu:24.04``,
+    returns ``("", "ubuntu", "24.04")``.
     """
     cleaned = ref.strip().strip('"').strip("'")
     if not cleaned:
-        return "", ""
+        return "", "", ""
     if "@" in cleaned:
         cleaned = cleaned.split("@", 1)[0]
     last_slash = cleaned.rfind("/")
@@ -150,20 +152,27 @@ def parse_image_ref(ref: str) -> Tuple[str, str]:
     else:
         repo = cleaned
         tag = ""
-    image_name = repo.rsplit("/", 1)[-1]
-    return image_name, tag
+    if "/" in repo:
+        prefix, image_name = repo.rsplit("/", 1)
+    else:
+        prefix, image_name = "", repo
+    return prefix, image_name, tag
 
 
-def parse_dockerfile_external_refs(path: Path) -> List[Tuple[str, str]]:
-    """Return external (image_name, tag) references from a Dockerfile."""
+def parse_dockerfile_external_refs(
+    path: Path,
+    registry: str = DEFAULT_REGISTRY,
+    namespace: str = DEFAULT_NAMESPACE,
+) -> List[Tuple[str, str, str]]:
+    """Return external (repo_prefix, image_name, tag) references from a Dockerfile."""
     global_args: Dict[str, str] = {
-        "REGISTRY": DEFAULT_REGISTRY,
-        "NAMESPACE": DEFAULT_NAMESPACE,
+        "REGISTRY": registry,
+        "NAMESPACE": namespace,
     }
     stage_args: Dict[str, str] = {}
     stages: Set[str] = set()
     in_stage = False
-    refs: List[Tuple[str, str]] = []
+    refs: List[Tuple[str, str, str]] = []
 
     for line in logical_dockerfile_lines(path):
         arg_m = ARG_RE.match(line)
@@ -187,9 +196,9 @@ def parse_dockerfile_external_refs(path: Path) -> List[Tuple[str, str]]:
             alias = from_m.group(2)
             expanded = expand_vars(raw_ref, global_args)
             if expanded.lower() != "scratch" and expanded.lower() not in stages:
-                img, tag = parse_image_ref(expanded)
+                prefix, img, tag = parse_image_ref(expanded)
                 if img:
-                    refs.append((img, tag))
+                    refs.append((prefix, img, tag))
             if alias:
                 stages.add(alias.lower())
             in_stage = True
@@ -201,11 +210,22 @@ def parse_dockerfile_external_refs(path: Path) -> List[Tuple[str, str]]:
             raw_src = copy_m.group(1)
             expanded = expand_vars(raw_src, {**global_args, **stage_args})
             if not expanded.isdigit() and expanded.lower() not in stages:
-                img, tag = parse_image_ref(expanded)
+                prefix, img, tag = parse_image_ref(expanded)
                 if img:
-                    refs.append((img, tag))
+                    refs.append((prefix, img, tag))
 
     return refs
+
+
+def env_packs_v2_runtime(env: Dict[str, str]) -> bool:
+    """Return True if a BUILDER=v2 env packs a VM onto the dqd/v2 runtime image."""
+    if env.get("BUILDER") != "v2":
+        return False
+    ci_targets = env.get("CI_MAKE_TARGETS", "").strip()
+    if not ci_targets:
+        return True
+    tokens = set(ci_targets.split())
+    return bool(tokens & {"all", "dqd", "push-dqd", "push"})
 
 
 def member_dirs_for_node(repo_root: Path, node: str) -> List[str]:
@@ -228,8 +248,11 @@ def build_dag(
     repo_root: Path,
     raw_targets: Sequence[str],
     max_waves: int = DEFAULT_MAX_WAVES,
+    registry: str = DEFAULT_REGISTRY,
+    namespace: str = DEFAULT_NAMESPACE,
 ) -> Dict[str, object]:
     """Resolve dependency edges and topological build waves for raw_targets."""
+    expected_prefix = f"{registry.strip('/')}/{namespace.strip('/')}"
     nodes_set: Set[str] = set()
     for raw in raw_targets:
         norm = normalize_env_dir(raw)
@@ -250,14 +273,14 @@ def build_dag(
     # Index provided images per impacted node.
     provided_exact: Dict[Tuple[str, str], Set[str]] = defaultdict(set)
     provided_by_image: Dict[str, Set[str]] = defaultdict(set)
-    node_is_v2: Dict[str, bool] = {}
+    node_packs_v2: Dict[str, bool] = {}
 
     for node in nodes:
-        is_v2 = False
+        packs_v2 = False
         for member in member_dirs_for_node(repo_root, node):
             env = parse_env_file(repo_root / member / ".env")
-            if env.get("BUILDER") == "v2":
-                is_v2 = True
+            if env_packs_v2_runtime(env):
+                packs_v2 = True
             image = env.get("IMAGE", "").strip()
             version = env.get("VERSION", "").strip()
             ctr_version = env.get("V2_CTR_VERSION", "").strip() or version
@@ -269,7 +292,7 @@ def build_dag(
             if version:
                 provided_exact[(image, version)].add(node)
             provided_exact[(image, "latest")].add(node)
-        node_is_v2[node] = is_v2
+        node_packs_v2[node] = packs_v2
 
     # Collect intra-PR dependency edges: deps[node] = {upstream_nodes}.
     deps: Dict[str, Set[str]] = {n: set() for n in nodes}
@@ -300,7 +323,11 @@ def build_dag(
                 df_path = member_path / df_name
                 if not df_path.is_file():
                     continue
-                for img, tag in parse_dockerfile_external_refs(df_path):
+                for prefix, img, tag in parse_dockerfile_external_refs(
+                    df_path, registry=registry, namespace=namespace
+                ):
+                    if prefix != expected_prefix:
+                        continue
                     matched: Set[str] = set()
                     if tag and "$" not in tag:
                         matched = provided_exact.get((img, tag), set())
@@ -312,8 +339,8 @@ def build_dag(
                         ref_label = f"{img}:{tag}" if tag else img
                         add_dep(node, provider, f"{df_name}({ref_label})")
 
-        # 3. Implicit dqd/v2 runtime dependency for BUILDER=v2 targets.
-        if "dqd/v2" in nodes_set and node != "dqd/v2" and node_is_v2.get(node):
+        # 3. Implicit dqd/v2 runtime dependency for BUILDER=v2 VM-packing targets.
+        if "dqd/v2" in nodes_set and node != "dqd/v2" and node_packs_v2.get(node):
             add_dep(node, "dqd/v2", "BUILDER=v2")
 
     # Kahn's topological sort grouped by wave (level).
@@ -411,6 +438,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help=f"Maximum supported waves (default: {DEFAULT_MAX_WAVES})",
     )
     parser.add_argument(
+        "--registry",
+        default=DEFAULT_REGISTRY,
+        help=f"Target registry for Dockerfile FROM matching (default: {DEFAULT_REGISTRY})",
+    )
+    parser.add_argument(
+        "--namespace",
+        default=DEFAULT_NAMESPACE,
+        help=f"Target namespace for Dockerfile FROM matching (default: {DEFAULT_NAMESPACE})",
+    )
+    parser.add_argument(
         "--env-files-stdin",
         action="store_true",
         help="Read changed .env file or env directory paths from stdin (one per line)",
@@ -427,7 +464,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     repo_root = Path(args.repo).resolve()
     try:
-        result = build_dag(repo_root, targets, max_waves=args.max_waves)
+        result = build_dag(
+            repo_root,
+            targets,
+            max_waves=args.max_waves,
+            registry=args.registry,
+            namespace=args.namespace,
+        )
     except ValueError as exc:
         print(f"ci_dag.py: error: {exc}", file=sys.stderr)
         return 1

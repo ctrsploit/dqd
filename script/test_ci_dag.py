@@ -187,11 +187,62 @@ class TestCiDag(unittest.TestCase):
             root = Path(tmp)
             self._write(root, "dqd/v2/.env", "VERSION=v2.0.5\nIMAGE=dqd\n")
             self._write(root, "dqd/v2/Dockerfile", "FROM alpine:3.21\n")
+            self._write(
+                root,
+                "dqd/v2-builder/.env",
+                "VERSION=v2.1.0\nIMAGE=dqd-builder\nBUILDER=v2\nCI_MAKE_TARGETS=ctr push-ctr\n",
+            )
+            self._write(root, "dqd/v2-builder/Dockerfile", "FROM alpine:3.21\n")
             self._write(root, "ubuntu/24.04/.env", "VERSION=v0.5.2\nIMAGE=ubuntu-24.04\nBUILDER=v2\n")
             self._write(root, "ubuntu/24.04/Dockerfile", "FROM ubuntu:24.04\n")
 
-            res = ci_dag.build_dag(root, ["ubuntu/24.04", "dqd/v2"])
-            self.assertEqual(res["waves"], [["dqd/v2"], ["ubuntu/24.04"]])
+            res = ci_dag.build_dag(root, ["ubuntu/24.04", "dqd/v2", "dqd/v2-builder"])
+            self.assertEqual(res["waves"], [["dqd/v2", "dqd/v2-builder"], ["ubuntu/24.04"]])
+
+    def test_external_registry_image_does_not_create_false_edge(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._write(root, "base/ubuntu/.env", "VERSION=v0.1.0\nIMAGE=ubuntu\n")
+            self._write(root, "base/ubuntu/Dockerfile", "FROM ubuntu:24.04\n")
+            self._write(root, "app/foo/.env", "VERSION=v0.1.0\nIMAGE=foo\n")
+            self._write(
+                root,
+                "app/foo/Dockerfile",
+                "FROM docker.io/library/ubuntu:latest\nCOPY --from=quay.io/other/ubuntu:v0.1.0 /a /b\n",
+            )
+
+            res = ci_dag.build_dag(root, ["base/ubuntu", "app/foo"])
+            self.assertEqual(res["waves"], [["app/foo", "base/ubuntu"]])
+
+    def test_normalize_env_dir_dotdot(self) -> None:
+        self.assertEqual(ci_dag.normalize_env_dir("./vul/../ubuntu/24.04/.env"), "ubuntu/24.04")
+        self.assertEqual(ci_dag.normalize_env_dir("ubuntu//24.04/"), "ubuntu/24.04")
+
+    def test_make_workflow_wave_consistency(self) -> None:
+        try:
+            import yaml  # type: ignore[import-not-found]
+        except ImportError:
+            self.skipTest("PyYAML not installed")
+        repo_root = Path(__file__).resolve().parent.parent
+        wf_path = repo_root / ".github/workflows/make.yml"
+        data = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+        jobs = data["jobs"]
+        detect = jobs["detect-version-change"]
+        detect_outs = detect["outputs"]
+        self.assertIn(f"--max-waves {ci_dag.DEFAULT_MAX_WAVES}", detect["steps"][1]["run"])
+        wave_0_steps = jobs["wave-0"]["steps"]
+        for i in range(ci_dag.DEFAULT_MAX_WAVES):
+            self.assertEqual(detect_outs[f"has_wave_{i}"], f"${{{{ steps.collect.outputs.has_wave_{i} }}}}")
+            self.assertEqual(detect_outs[f"wave_{i}"], f"${{{{ steps.collect.outputs.wave_{i} }}}}")
+            job = jobs[f"wave-{i}"]
+            expected_needs = "detect-version-change" if i == 0 else ["detect-version-change", f"wave-{i - 1}"]
+            self.assertEqual(job["needs"], expected_needs)
+            self.assertEqual(job["if"], f"needs.detect-version-change.outputs.has_wave_{i} == 'true'")
+            self.assertEqual(
+                job["strategy"]["matrix"]["env_path"],
+                f"${{{{ fromJson(needs.detect-version-change.outputs.wave_{i}) }}}}",
+            )
+            self.assertEqual(job["steps"], wave_0_steps)
 
     def test_old_tag_reference_does_not_create_false_edge(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
