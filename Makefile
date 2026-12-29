@@ -1,4 +1,4 @@
-.PHONY: help env ci ctr vm dqd push push-ctr push-dqd clean preclean post-clean all dbg check-ssh-ports generate_ssh_config cli generate-catalog check-catalog
+.PHONY: help env ci ctr vm dqd smoke push push-ctr push-dqd clean preclean post-clean all dbg check-ssh-ports generate_ssh_config cli generate-catalog check-catalog
 
 # ------------------------------------------------------------------------------
 # Config
@@ -21,6 +21,8 @@ V2_RUNTIME_ARCH ?=
 DQD_BUILDER_IMAGE ?= dqd-builder:local
 DQD_V2_RUNTIME_NAMESPACE ?= ctrsploit
 DQD_V2_RUNTIME_IMAGE ?= $(REGISTRY)/$(DQD_V2_RUNTIME_NAMESPACE)/dqd:ctr_v2.0.4
+CI_SMOKE_ENABLE ?= 1
+CI_SMOKE_MODE ?= auto
 
 # ------------------------------------------------------------------------------
 # Toolchain location
@@ -132,6 +134,7 @@ help:
 	  '  ctr    - build container image (uses build.sh when present)' \
 	  '  vm     - build VM artifact (v1: d2vm+sparsify vm.qcow2; v2: rootless bundle)' \
 	  '  dqd    - package DQD image (v1: vm.qcow2; v2: deterministic multi-layer OCI)' \
+	  '  smoke  - run pre-push smoke validation (KVM boot or offline manifest/OCI check)' \
 	  '  push-ctr - push ctr tag only' \
 	  '  push-dqd - push DQD versioned and latest tags (v2 uses cross-repo blob mount)' \
 	  '  push   - push ctr and DQD tags' \
@@ -142,7 +145,7 @@ help:
 	  '  generate_ssh_config - generate ssh_config/config and per-env ssh helpers' \
 	  '  clean  - remove generated VM artifacts (vm.qcow2 and .v2-* dirs)' \
 	  '  post-clean - run cleanup after build flow' \
-	  '  all    - run clean, ctr, vm, dqd, push, post-clean, generate_ssh_config' \
+	  '  all    - run clean, ctr, vm, dqd, smoke, push, post-clean, generate_ssh_config' \
 	  '  dbg    - build debug DQD image' \
 	  '' \
 	  'Note: each target prints execution time as [TIME] ... (set TIME_STATS=0 to disable)' \
@@ -265,6 +268,12 @@ dqd: env
 	fi
 	$(time_end)
 
+smoke: env
+	$(time_begin)
+	REPO_ROOT="$(CURDIR)" CI_SMOKE_ENABLE="$(CI_SMOKE_ENABLE)" CI_SMOKE_MODE="$(CI_SMOKE_MODE)" \
+	bash $(TOOLCHAIN_DIR)/script/ci_smoke.sh "$(ENV)"
+	$(time_end)
+
 push-ctr: env
 	$(time_begin)
 	$(call docker_push,$(CTR))
@@ -291,7 +300,7 @@ push: push-ctr push-dqd
 clean: env
 	$(time_begin)
 	$(call require_env,clean)
-	rm -rf $(ENV)/vm.qcow2 $(ENV)/.v2-bundle $(ENV)/.v2-oci $(ENV)/.v2-work
+	rm -rf $(ENV)/vm.qcow2 $(ENV)/.v2-bundle $(ENV)/.v2-oci $(ENV)/.v2-oci-dbg $(ENV)/.v2-work
 	$(time_end)
 
 post-clean: clean
@@ -299,7 +308,7 @@ post-clean: clean
 	rm -f $(ENV)/1
 	$(time_end)
 
-all: env check-ssh-ports clean ctr vm dqd push post-clean generate_ssh_config
+all: env check-ssh-ports clean ctr vm dqd smoke push post-clean generate_ssh_config
 
 dbg: clean ctr
 	$(time_begin)

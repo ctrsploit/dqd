@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/ctrsploit/dqd/cli/pkg/catalog"
 	"github.com/ctrsploit/dqd/cli/pkg/docker"
 	"github.com/ctrsploit/dqd/cli/pkg/resolve"
 )
@@ -369,5 +371,77 @@ func TestPsShortFlagAndStopCommand(t *testing.T) {
 	start := app.startCmd()
 	if start.Use != "start <env>" {
 		t.Fatalf("start.Use = %q, want %q", start.Use, "start <env>")
+	}
+}
+
+func TestKernelListCatalogAndEnvListIsolation(t *testing.T) {
+	t.Setenv("DQD_CACHE", t.TempDir())
+	t.Setenv("DQD_CONFIG", t.TempDir())
+	// Run from an empty dir so localRepoCatalog doesn't pick up the checkout's catalog.json.
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyDir := t.TempDir()
+	if err := os.Chdir(emptyDir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(origWD) }()
+
+	ix := &catalog.Index{
+		Envs: []catalog.Env{
+			{Path: "ubuntu/24.04", HasCompose: true, BuilderVersion: 2},
+		},
+		Kernels: []catalog.KernelAsset{
+			{
+				Path:           "kernel/ubuntu-24.04/6.8.0-142",
+				Name:           "ubuntu-24.04/6.8.0-142",
+				Image:          "ghcr.io/ctrsploit/kernel-ubuntu-24.04-6.8.0-142:v0.1.0",
+				Mode:           "kernel",
+				BuilderVersion: 2,
+			},
+		},
+	}
+
+	var stdout, stderr bytes.Buffer
+	app := &App{
+		Identity: Identity{
+			Name:  "dqd",
+			Index: ix,
+		},
+		Stdout:       &stdout,
+		Stderr:       &stderr,
+		noUpdateFlag: true,
+	}
+
+	// `dqd list --all` must not include kernel/ entries.
+	listCmd := app.listCmd()
+	listCmd.SetArgs([]string{"--all"})
+	if err := listCmd.Execute(); err != nil {
+		t.Fatalf("list --all failed: %v", err)
+	}
+	if strings.Contains(stdout.String(), "kernel/") {
+		t.Fatalf("dqd list should exclude kernel/ entries, got:\n%s", stdout.String())
+	}
+
+	// `dqd kernel list --catalog --json` must return the official kernel asset.
+	stdout.Reset()
+	kCmd := app.kernelListCmd()
+	kCmd.SetArgs([]string{"--catalog", "--json"})
+	if err := kCmd.Execute(); err != nil {
+		t.Fatalf("kernel list --catalog --json failed: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "ubuntu-24.04/6.8.0-142") ||
+		!strings.Contains(stdout.String(), "ghcr.io/ctrsploit/kernel-ubuntu-24.04-6.8.0-142:v0.1.0") {
+		t.Fatalf("unexpected kernel list --catalog output:\n%s", stdout.String())
+	}
+
+	// `dqd kernel pull --remote <short-name>` with --no-update must surface the
+	// catalog fetch error directly instead of falling through to docker pull.
+	pullCmd := app.kernelPullCmd()
+	pullCmd.SetArgs([]string{"--remote", "ubuntu-24.04/6.8.0-142"})
+	err = pullCmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "--no-update") {
+		t.Fatalf("kernel pull --remote under --no-update: err=%v, want --no-update error", err)
 	}
 }

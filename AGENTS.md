@@ -24,7 +24,8 @@ This file defines repository-specific rules for autonomous coding agents.
 - Standard environment layout: `<ENV>/.env`, `Dockerfile`, `docker-compose.yml`, `docker-compose.kvm.yml`, `ssh`, `README.md` (no `docker_archive`-specific `docker-compose.swr-mirror.yml` or `scp` files).
 - Use `ENV=<env-path>` (not `DIR=<env-path>`) in docs and commands; use registry `ghcr.io/ctrsploit` and base on `dqd` images (never `docker_archive`).
 - Leave `<!-- VERIFY -->` placeholders in environment `README.md` runtime outputs until CI builds the image (then fill via `dqd-verify`).
-- Every environment loads config from `<ENV>/.env` (`BUILDER=v1` by default, `BUILDER=v2` opts into rootless Builder v2).
+- Every environment loads config from `<ENV>/.env` (`BUILDER=v1` when omitted for legacy environments; **new environments default to `BUILDER=v2`** unless explicitly exempted with `# V1_LEGACY_OK: <reason>`).
+- Governance, smoke, and README helpers: `script/v2_audit.py` (`stats`, `impact`, `check-new-v2`, `check-reuse`, `validate-bundle`; tests: `script/test_v2_audit.py`), `script/ci_smoke.sh` (pre-push KVM/offline smoke gate; tests: `script/test_ci_smoke.py`), and `script/readme_verify.py` (`<!-- VERIFY -->` capture helper; tests: `script/test_readme_verify.py`).
 - Generated artifacts: `<ENV>/vm.qcow2` (v1, gitignored by `*.qcow2`) and `<ENV>/.v2-{bundle,oci,work}` (v2, gitignored).
 - Run commands from repository root unless explicitly documented otherwise.
 ## 2) Canonical build/lint/test commands
@@ -44,6 +45,7 @@ make env ENV=kubernetes/v1.32.2/containerd/v2.0.3/base
 make ctr ENV=<env-path>
 make vm ENV=<env-path>
 make dqd ENV=<env-path>
+make smoke ENV=<env-path>
 make dbg ENV=<env-path>
 make all ENV=<env-path>
 ```
@@ -51,8 +53,9 @@ Intent:
 - `ctr`: build container image for selected env (`build.sh` if present; passes `REGISTRY`/`NAMESPACE` build-args for `BUILDER=v2`).
 - `vm`: v1 converts image to `vm.qcow2` + sparsifies; v2 compiles rootless `.v2-bundle/` offline via `dqd-builder` (`--network=none --cap-drop=ALL`).
 - `dqd`: v1 packages `vm.qcow2` onto `dqd/workspace`; v2 packs a deterministic multi-layer OCI layout (`.v2-oci/`) onto `DQD_V2_RUNTIME_IMAGE`.
+- `smoke`: runs pre-push validation via `script/ci_smoke.sh` (static manifest/SHA256/OCI checks + KVM boot readiness when `/dev/kvm` is available, or graceful offline degradation without `/dev/kvm`; disable with `CI_SMOKE_ENABLE=0`).
 - `dbg`: v1 debug flow with `nokaslr` kernel argument (v2 environments use runtime `dqd up --gdb --cmdline nokaslr` instead).
-- `all`: run `env check-ssh-ports clean ctr vm dqd push post-clean generate_ssh_config`.
+- `all`: run `env check-ssh-ports clean ctr vm dqd smoke push post-clean generate_ssh_config`.
 ### 2.3 Push and cleanup helpers
 ```bash
 make push-ctr ENV=<env-path>
@@ -200,7 +203,12 @@ Port design conventions:
   - `push` to `main` when `**/.env` changes
   - `workflow_dispatch` with optional `base_sha` and `head_sha`
 - CI detects `VERSION=` changes in `.env` files, derives intra-PR dependencies from `.env` (`V2_PARENT_ENV`, `V2_KERNEL_ENV`, `V2_SHARED_DATA_ENV`, `CI_DQD_BUILDER`), `Dockerfile` (`FROM` / `COPY --from`), and `dqd/v2`, and executes topological waves (`wave-0`..`wave-7`) so dependent image chains can merge and build in one PR while independent targets in the same wave run in parallel.
-- Preserve selective-build and DAG-wave behavior when editing workflow logic; validate resolver changes with `python3 -m unittest -v script/test_ci_dag.py`.
+- Preserve selective-build and DAG-wave behavior when editing workflow logic; validate resolver, governance, smoke, and README helper changes with:
+  ```bash
+  python3 -m unittest -v script/test_ci_dag.py script/test_v2_audit.py script/test_ci_smoke.py script/test_readme_verify.py
+  ```
+- **PR batching rule**: Keep unrelated environments in separate PRs. A tightly-coupled dependency chain (such as `kernel/` + `vul/` or Kubernetes `base` → `init` → `calico`) may merge in a single PR when it fits within the 8-wave DAG limit (`python3 script/ci_dag.py ...`); keep single-PR batches small and focused so CI failures stay isolated.
+- **New-environment v2 default & runtime baseline**: All newly added environments default to `BUILDER=v2` (with `V2_ENABLE_AGENT=true` on bootable VMs) and align on the repository `DQD_V2_RUNTIME_IMAGE` baseline in `Makefile`. Historical exceptions that must remain on v1 require an explicit `# V1_LEGACY_OK: <reason>` comment in `<ENV>/.env`. Validate with `python3 script/v2_audit.py check-new-v2` and `python3 script/v2_audit.py check-reuse --env <env-path>`.
 ## 6) Cursor/Copilot rule integration
 Checked locations:
 - `.cursorrules`

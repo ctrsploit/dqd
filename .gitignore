@@ -5,4 +5,8 @@ modules
 bin/dqd
 .v2-bundle/
 .v2-oci/
+.v2-oci-dbg/
 .v2-work/
+docs/v3/
+docs/v4/
+docs/v5/

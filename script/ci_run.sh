@@ -114,7 +114,7 @@ run_nested_ci() {
         nested_targets="ctr push-ctr"
     fi
     if [[ -z "${host_targets}" ]]; then
-        host_targets="vm dqd push-dqd post-clean generate_ssh_config"
+        host_targets="vm dqd smoke push-dqd post-clean generate_ssh_config"
     fi
     set_ci_dqd_ssh_port
 

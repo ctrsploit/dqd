@@ -221,6 +221,8 @@ def env_packs_v2_runtime(env: Dict[str, str]) -> bool:
     """Return True if a BUILDER=v2 env packs a VM onto the dqd/v2 runtime image."""
     if env.get("BUILDER") != "v2":
         return False
+    if env.get("V2_MODE", "").strip().lower() == "kernel":
+        return False
     ci_targets = env.get("CI_MAKE_TARGETS", "").strip()
     if not ci_targets:
         return True

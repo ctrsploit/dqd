@@ -191,6 +191,10 @@ cmd_vm() {
     fi
     ctr_ref="${REGISTRY}/${NAMESPACE}/${image}:ctr_${ctr_version:-${version}}"
 
+    local v2_mode include_debug
+    v2_mode="${V2_MODE:-$(read_env_key "${ENV_FILE}" V2_MODE)}"
+    include_debug="${V2_KERNEL_INCLUDE_DEBUG:-$(read_env_key "${ENV_FILE}" V2_KERNEL_INCLUDE_DEBUG)}"
+
     local parent_env shared_data_env kernel_env layer_id storage_mode fmt data_mounts seeded_size_mb hostname ssh_pubkey_file kernel_bundle rw_size_mb enable_agent ready_probes
     parent_env="${V2_PARENT_ENV:-$(read_env_key "${ENV_FILE}" V2_PARENT_ENV)}"
     shared_data_env="${V2_SHARED_DATA_ENV:-$(read_env_key "${ENV_FILE}" V2_SHARED_DATA_ENV)}"
@@ -219,6 +223,38 @@ cmd_vm() {
 
     echo "[v2] exporting ${ctr_ref} to OCI layout (arch=${V2_ARCH})"
     export_docker_image_oci "${ctr_ref}" "${ctr_oci_dir}" "${V2_ARCH}"
+
+    if [[ "${v2_mode}" == "kernel" ]]; then
+        local kb_args=(
+            kernel-bundle
+            --from-oci /in-oci
+            --out /out
+            --temp-dir /tmp
+            --arch "${V2_ARCH}"
+        )
+        if [[ -n "${fmt}" ]]; then
+            kb_args+=(--format "${fmt}")
+        fi
+        if [[ "${include_debug}" == "0" || "${include_debug}" == "false" ]]; then
+            kb_args+=(--include-debug=false)
+        fi
+        echo "[v2] extracting standalone Kernel Bundle for ${ENV_DIR} (arch=${V2_ARCH})"
+        run_builder_container offline \
+            -v "${ctr_oci_dir}:/in-oci:ro" \
+            -v "${bundle_dir}:/out" \
+            -v "${tmp_spool}:/tmp" \
+            -- \
+            "${kb_args[@]}"
+
+        echo "[v2] validating standalone kernel-meta.json and artifact SHA256s"
+        run_builder_container offline \
+            -v "${bundle_dir}:/bundle:ro" \
+            -- \
+            validate --kernel-meta /bundle/kernel-meta.json --verify-hashes
+
+        rm -rf "${work_dir}"
+        return 0
+    fi
 
     local docker_mounts=(
         -v "${ctr_oci_dir}:/in-oci:ro"
@@ -337,7 +373,11 @@ cmd_vm() {
     if [[ -z "${kernel_bundle}" && -n "${kernel_env}" ]]; then
         local k_abs k_ns k_meta k_dir_rel
         IFS=$'\t' read -r k_abs k_ns <<< "$(resolve_ref_env "${kernel_env}")"
-        if [[ -f "${k_abs}/.v2-bundle/vm-manifest.json" ]] && command -v jq >/dev/null 2>&1; then
+        if [[ -f "${k_abs}/.v2-bundle/kernel-meta.json" ]]; then
+            kernel_bundle="${k_abs}/.v2-bundle"
+            echo "[v2] reusing local standalone kernel bundle ${kernel_bundle}"
+        fi
+        if [[ -z "${kernel_bundle}" && -f "${k_abs}/.v2-bundle/vm-manifest.json" ]] && command -v jq >/dev/null 2>&1; then
             k_dir_rel="$(jq -r '.kernel.dir // empty' "${k_abs}/.v2-bundle/vm-manifest.json")"
             if [[ -n "${k_dir_rel}" && -f "${k_abs}/.v2-bundle/${k_dir_rel}/kernel-meta.json" ]]; then
                 kernel_bundle="${k_abs}/.v2-bundle/${k_dir_rel}"
@@ -366,7 +406,8 @@ cmd_vm() {
             if ! docker image inspect "${k_dqd_ref}" >/dev/null 2>&1; then
                 docker pull "${k_dqd_ref}"
             fi
-            kcid="$(docker create "${k_dqd_ref}")"
+            # Provide a fallback command for FROM-scratch pure-kernel OCI images without a default Cmd.
+            kcid="$(docker create "${k_dqd_ref}" 2>/dev/null || docker create "${k_dqd_ref}" /dqd-kernel)"
             if ! docker cp "${kcid}:/dqd/kernel/." "${k_root}/"; then
                 docker rm -f "${kcid}" >/dev/null 2>&1 || true
                 exit 1
@@ -448,10 +489,67 @@ cmd_dqd() {
     dqd_version="${REGISTRY}/${NAMESPACE}/${image}:${version}"
     dqd_latest="${REGISTRY}/${NAMESPACE}/${image}:latest"
 
+    local v2_mode include_debug publish_dbg
+    v2_mode="${V2_MODE:-$(read_env_key "${ENV_FILE}" V2_MODE)}"
+    include_debug="${V2_KERNEL_INCLUDE_DEBUG:-$(read_env_key "${ENV_FILE}" V2_KERNEL_INCLUDE_DEBUG)}"
+    publish_dbg="${V2_KERNEL_PUBLISH_DBG:-$(read_env_key "${ENV_FILE}" V2_KERNEL_PUBLISH_DBG)}"
+
     local bundle_dir="${ENV_ABS}/.v2-bundle"
     local out_oci="${ENV_ABS}/.v2-oci"
+    local out_oci_dbg="${ENV_ABS}/.v2-oci-dbg"
     local work_dir="${ENV_ABS}/.v2-work"
     local runtime_oci="${work_dir}/runtime-oci"
+
+    if [[ "${v2_mode}" == "kernel" ]]; then
+        if [[ ! -f "${bundle_dir}/kernel-meta.json" ]]; then
+            echo "v2_build.sh: missing ${bundle_dir}/kernel-meta.json (run make vm ENV=${ENV_DIR} first)" >&2
+            exit 1
+        fi
+        rm -rf "${out_oci}" "${out_oci_dbg}"
+        mkdir -p "${out_oci}"
+        ensure_builder_image
+
+        local pk_args=(
+            pack-kernel
+            --kernel-dir /bundle
+            --out-oci /out-oci
+            --docker-load-ref "${dqd_version}"
+            --docker-load-ref "${dqd_latest}"
+        )
+        if [[ "${include_debug}" == "1" || "${include_debug}" == "true" ]]; then
+            pk_args+=(--include-debug)
+        fi
+        echo "[v2] packing FROM-scratch pure Kernel Bundle OCI image for ${dqd_version} (arch=${V2_ARCH})"
+        run_builder_container offline \
+            -v "${bundle_dir}:/bundle:ro" \
+            -v "${out_oci}:/out-oci" \
+            -- \
+            "${pk_args[@]}"
+
+        echo "[v2] loading ${dqd_version} into local docker daemon"
+        tar -C "${out_oci}" -cf - . | docker load
+
+        if [[ "${publish_dbg}" == "1" || "${publish_dbg}" == "true" ]]; then
+            local dqd_dbg_version="${dqd_version}-dbg"
+            local dqd_dbg_latest="${REGISTRY}/${NAMESPACE}/${image}:latest-dbg"
+            mkdir -p "${out_oci_dbg}"
+            echo "[v2] packing FROM-scratch debug Kernel Bundle OCI image for ${dqd_dbg_version} (arch=${V2_ARCH})"
+            run_builder_container offline \
+                -v "${bundle_dir}:/bundle:ro" \
+                -v "${out_oci_dbg}:/out-oci" \
+                -- \
+                pack-kernel \
+                --kernel-dir /bundle \
+                --out-oci /out-oci \
+                --include-debug \
+                --docker-load-ref "${dqd_dbg_version}" \
+                --docker-load-ref "${dqd_dbg_latest}"
+
+            echo "[v2] loading ${dqd_dbg_version} into local docker daemon"
+            tar -C "${out_oci_dbg}" -cf - . | docker load
+        fi
+        return 0
+    fi
 
     if [[ ! -f "${bundle_dir}/vm-manifest.json" ]]; then
         echo "v2_build.sh: missing ${bundle_dir}/vm-manifest.json (run make vm ENV=${ENV_DIR} first)" >&2
@@ -528,10 +626,16 @@ cmd_push_dqd() {
 
     ensure_builder_image
 
+    local v2_mode push_arch
+    v2_mode="${V2_MODE:-$(read_env_key "${ENV_FILE}" V2_MODE)}"
+    push_arch="${V2_RUNTIME_ARCH}"
+    if [[ "${v2_mode}" == "kernel" ]]; then
+        push_arch="${V2_ARCH}"
+    fi
+
     local mount_flags=()
-    # Derive runtime mount-from repository when DQD_V2_RUNTIME_IMAGE lives on the
-    # same registry (supports both default and derivative-repo overrides).
-    if [[ "${DQD_V2_RUNTIME_IMAGE}" == "${REGISTRY}/"* ]]; then
+    # Derive runtime mount-from repository for full VM images (not pure-kernel FROM-scratch images).
+    if [[ "${v2_mode}" != "kernel" && "${DQD_V2_RUNTIME_IMAGE}" == "${REGISTRY}/"* ]]; then
         local rt_rest="${DQD_V2_RUNTIME_IMAGE#"${REGISTRY}/"}"
         local rt_repo="${rt_rest%%@*}"
         rt_repo="${rt_repo%:*}"
@@ -573,27 +677,39 @@ cmd_push_dqd() {
     fi
 
     local ref attempt
-    for ref in "${dqd_version}" "${dqd_latest}"; do
-        attempt=1
-        until run_builder_container net \
-            "${auth_args[@]}" \
-            -v "${out_oci}:/in-oci:ro" \
-            -- \
-            push \
-            --oci-layout /in-oci \
-            --ref "${ref}" \
-            --arch "${V2_RUNTIME_ARCH}" \
-            "${plain_flags[@]}" \
-            "${mount_flags[@]}"; do
-            if [[ "${attempt}" -ge "${PUSH_RETRIES}" ]]; then
-                echo "v2_build.sh: push failed after ${attempt} attempt(s): ${ref}" >&2
-                exit 1
-            fi
-            attempt=$((attempt + 1))
-            echo "v2_build.sh: push failed; retrying ${ref} in ${PUSH_RETRY_DELAY}s (attempt ${attempt}/${PUSH_RETRIES})" >&2
-            sleep "${PUSH_RETRY_DELAY}"
+    push_oci_refs() {
+        local oci_dir="$1"
+        shift
+        local r
+        for r in "$@"; do
+            attempt=1
+            until run_builder_container net \
+                "${auth_args[@]}" \
+                -v "${oci_dir}:/in-oci:ro" \
+                -- \
+                push \
+                --oci-layout /in-oci \
+                --ref "${r}" \
+                --arch "${push_arch}" \
+                "${plain_flags[@]}" \
+                "${mount_flags[@]}"; do
+                if [[ "${attempt}" -ge "${PUSH_RETRIES}" ]]; then
+                    echo "v2_build.sh: push failed after ${attempt} attempt(s): ${r}" >&2
+                    exit 1
+                fi
+                attempt=$((attempt + 1))
+                echo "v2_build.sh: push failed; retrying ${r} in ${PUSH_RETRY_DELAY}s (attempt ${attempt}/${PUSH_RETRIES})" >&2
+                sleep "${PUSH_RETRY_DELAY}"
+            done
         done
-    done
+    }
+
+    push_oci_refs "${out_oci}" "${dqd_version}" "${dqd_latest}"
+
+    local out_oci_dbg="${ENV_ABS}/.v2-oci-dbg"
+    if [[ "${v2_mode}" == "kernel" && -f "${out_oci_dbg}/index.json" ]]; then
+        push_oci_refs "${out_oci_dbg}" "${dqd_version}-dbg" "${REGISTRY}/${NAMESPACE}/${image}:latest-dbg"
+    fi
 }
 
 case "${ACTION}" in
