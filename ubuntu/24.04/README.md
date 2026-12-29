@@ -1,7 +1,8 @@
 # ubuntu 24.04
 
 * dqd: 
-	* ghcr.io/ctrsploit/ubuntu-24.04:latest -> ghcr.io/ctrsploit/ubuntu-24.04:v0.5.1
+	* ghcr.io/ctrsploit/ubuntu-24.04:latest -> ghcr.io/ctrsploit/ubuntu-24.04:v0.5.2
+	* ghcr.io/ctrsploit/ubuntu-24.04:v0.5.2 (builder v2, aligned to dqd ctr_v2.0.4 + dqd-agent, reusing ctr_v0.5.1)
 	* ghcr.io/ctrsploit/ubuntu-24.04:v0.5.1 (builder v2, systemd-resolved DNS)
 	* ghcr.io/ctrsploit/ubuntu-24.04:v0.5.0 (builder v2)
 	* ghcr.io/ctrsploit/ubuntu-24.04:v0.4.0
