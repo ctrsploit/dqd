@@ -537,9 +537,9 @@
     {
       "path": "centos/stream9",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/centos-stream9:v0.2.0",
+      "image": "ghcr.io/ctrsploit/centos-stream9:v0.3.0",
       "env_image": "centos-stream9",
-      "env_version": "v0.2.0",
+      "env_version": "v0.3.0",
       "ports": [
         "19000:22"
       ],
@@ -551,7 +551,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:600b431dd1637c5341326af995575fa68f5d581dba4ec01755841126fc519323"
+      "builder_version": 2,
+      "compose_hash": "sha256:d50d47f8f3b5510e9a25cb0be4a337d7c18f1c074ef1c3e1b0b3f47ec30e429f"
     },
     {
       "path": "containerd/v0.2.4",
@@ -2056,9 +2057,9 @@
     {
       "path": "debian/11.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/debian-11.0:v0.1.0",
+      "image": "ghcr.io/ctrsploit/debian-11.0:v0.2.0",
       "env_image": "debian-11.0",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "11000:22"
       ],
@@ -2070,14 +2071,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:fe9cc6dd5e3bd11f383d380f9393c09fa98be4e7be8ae499fbda05bc2289928f"
+      "builder_version": 2,
+      "compose_hash": "sha256:443b2e6ff6b5c89a3bb7243b2d5fe43a916d719fa7db190a554a2ce2d5c12c3b"
     },
     {
       "path": "debian/12.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/debian-12.0:v0.2.0",
+      "image": "ghcr.io/ctrsploit/debian-12.0:v0.3.0",
       "env_image": "debian-12.0",
-      "env_version": "v0.2.0",
+      "env_version": "v0.3.0",
       "ports": [
         "12000:22"
       ],
@@ -2089,14 +2091,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:7e51c2b4446bee9bf9f3bb6263052e4747587919a5d1ae3dbeb236f05104c7eb"
+      "builder_version": 2,
+      "compose_hash": "sha256:f32ec7fb3ed2c74bdcf2885d1a2fa6673b38bd2f1f36a1ef3b2f32750ae77d26"
     },
     {
       "path": "debian/13.7",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/debian-13.7:v0.1.0",
+      "image": "ghcr.io/ctrsploit/debian-13.7:v0.2.0",
       "env_image": "debian-13.7",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "13002:22"
       ],
@@ -2108,7 +2111,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:a8cec4f10b5b270c256958d4ef95fd217e395342c287c53648e54a0955bf7a94"
+      "builder_version": 2,
+      "compose_hash": "sha256:ae1b0f34863dd9d0c7f36828e4557aeaa6dff0fc3ba0c6247ced0027b433ffad"
     },
     {
       "path": "docker-compose/v2.39.4",
@@ -3667,9 +3671,9 @@
     {
       "path": "fedora/45",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/fedora-45:v0.1.0",
+      "image": "ghcr.io/ctrsploit/fedora-45:v0.2.0",
       "env_image": "fedora-45",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "45000:22"
       ],
@@ -3681,7 +3685,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:f5bcc01ea9d056f72a959d33bd3d9daccc4d4a6b69ff035631772e3429bb2496"
+      "builder_version": 2,
+      "compose_hash": "sha256:8365c31df2f835962db2ced37819899c36d1db4971cee1f85012cee14b528941"
     },
     {
       "path": "firecracker/v1.16.1",

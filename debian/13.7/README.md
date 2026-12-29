@@ -2,9 +2,11 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/debian-13.7:latest | points to `v0.1.0` |
-| dqd | ghcr.io/ctrsploit/debian-13.7:v0.1.0 | Debian 13.7 (trixie) base |
-| ctr | ghcr.io/ctrsploit/debian-13.7:ctr_v0.1.0 | - |
+| dqd | ghcr.io/ctrsploit/debian-13.7:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/debian-13.7:v0.2.0 | Builder v2 + `dqd-agent` (`linux-image-amd64` + `systemd-resolved`) |
+| dqd | ghcr.io/ctrsploit/debian-13.7:v0.1.0 | Debian 13.7 (trixie) base (v1) |
+| ctr | ghcr.io/ctrsploit/debian-13.7:ctr_v0.2.0 | v2-ready rootfs (kernel + systemd + systemd-resolved + ssh) |
+| ctr | ghcr.io/ctrsploit/debian-13.7:ctr_v0.1.0 | v1 rootfs |
 
 ## usage
 
@@ -25,20 +27,13 @@ $ docker compose -f docker-compose.yml -f docker-compose.kvm.yml up -d
 $ ./ssh
 ```
 
+### versions
+
 ```shell
 root@debian13-7:~# uname -a
-Linux debian13-7 6.12.113+deb13-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.12.113-1 (2026-10-15) x86_64 GNU/Linux
+<!-- VERIFY -->
 root@debian13-7:~# cat /etc/os-release
-PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
-NAME="Debian GNU/Linux"
-VERSION_ID="13"
-VERSION="13 (trixie)"
-VERSION_CODENAME=trixie
-DEBIAN_VERSION_FULL=13.7
-ID=debian
-HOME_URL="https://www.debian.org/"
-SUPPORT_URL="https://www.debian.org/support"
-BUG_REPORT_URL="https://bugs.debian.org/"
+<!-- VERIFY -->
 ```
 
 ## build
@@ -50,5 +45,5 @@ make all ENV=debian/13.7
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/debian-13.7:ctr_v0.1.0
+FROM ghcr.io/ctrsploit/debian-13.7:ctr_v0.2.0
 ```

@@ -1,8 +1,6 @@
 services:
   vm:
-    image: ghcr.io/ctrsploit/centos-stream9:v0.2.0
-    # Use host cpu to fix: "Fatal glibc error: CPU does not support x86-64-v2"
-    command: /start.sh -cpu host
+    image: ghcr.io/ctrsploit/centos-stream9:v0.3.0
     ports:
         - "19000:22"
     tty: true

@@ -17,18 +17,27 @@ ARG BASE_IMAGE=fedora:${VERSION_FEDORA}
 FROM ${BASE_IMAGE} AS build
 ARG SSH_PASSWORD
 ARG SSH_PUB_KEY
-
-# install common packages
-RUN dnf install -y xterm vim jq openssh-server && \
-    dnf clean all
-
-# ssh
-RUN sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config
-
-# password
-RUN echo "root:${SSH_PASSWORD}" | chpasswd && \
-    mkdir -p /root/.ssh && \
-    echo "${SSH_PUB_KEY}" >> /root/.ssh/authorized_keys
-
 ARG HOSTNAME
-RUN echo "${HOSTNAME}" > /etc/hostname
+
+# install kernel, init, networking, ssh, and common packages (v2-ready rootfs)
+RUN dnf install -y --setopt=install_weak_deps=False \
+        kernel-core \
+        kernel-modules \
+        kmod \
+        systemd \
+        systemd-udev \
+        NetworkManager \
+        iproute \
+        ca-certificates \
+        openssh-server \
+        xterm \
+        vim \
+        jq && \
+    dnf clean all && \
+    sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
+    echo "root:${SSH_PASSWORD}" | chpasswd && \
+    mkdir -p /root/.ssh && \
+    chmod 700 /root/.ssh && \
+    echo "${SSH_PUB_KEY}" >> /root/.ssh/authorized_keys && \
+    chmod 600 /root/.ssh/authorized_keys && \
+    echo "${HOSTNAME}" > /etc/hostname
