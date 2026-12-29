@@ -55,7 +55,8 @@ make cli          # builds bin/dqd
 
 ## Command Semantics
 
-- `dqd list` (`ls`): per-component summary (component, env count). `dqd list <component-or-prefix>` (trailing `/` tolerated) expands to grouped paths (`(v2)` marks Builder v2 envs, `(build-only)` marks envs without a compose file). Supports `--all`, `--v2`, `--search <substring>`, `--remote`, and `--json`.
+- `dqd list` (`ls`): per-component summary (component, env count). `dqd list <component-or-prefix>` (trailing `/` tolerated) expands to grouped paths (`(v2)` marks Builder v2 envs, `(build-only)` marks envs without a compose file). Supports `--all`, `--v2`, `--search <substring>`, `--remote`, and `--json`. Resolves the catalog from local checkout `./catalog.json` (when inside a matching checkout) → TTL-cached remote catalog (auto-refreshed via ETag every `1h`, override with `DQD_CATALOG_TTL`) → embedded snapshot fallback, printing a stderr notice whenever remote checks are skipped or unreachable.
+- **Checking environment existence (no false negatives)**: Before concluding an environment does **not** exist (e.g., "no dedicated `vul/cve-...` environment"), always verify against upstream via `dqd list --remote --search <keyword>` (or run `dqd update` first) — **never** pass `--no-update` for negative existence checks. If offline, qualify the conclusion with the snapshot commit shown by `dqd version` / stderr.
 - `dqd up <env>`: create and start containers (`docker compose up -d`). Auto-enables `docker-compose.kvm.yml` when `/dev/kvm` exists; override with `--kvm=true|false`. Pass `-w`/`--wait` (`--wait-timeout`) to block until ready (supports multi-node clusters). For v2 envs, supports runtime kernel swap (`--kernel <cached-name|host-dir|oci-ref>`), extra kernel parameters (`--cmdline`), and QEMU GDB stub (`--gdb`, `--gdb-wait`).
 - `dqd ready <env>`: wait until the environment (or every node in a multi-node cluster) is ready via `dqd-agent` (when enabled) or SSH fallback.
 - `dqd ssh <env> [command...]`: interactive shell or non-interactive command execution; flags after `<env>` are passed verbatim to the remote command and remote exit codes are propagated without wrapper stderr noise. Uses `dqd-agent` automatically when enabled (set `DQD_NO_AGENT=1` to force SSH).
@@ -69,7 +70,7 @@ make cli          # builds bin/dqd
 - `dqd snapshot save|restore|list|rm`: save/restore/list/remove named snapshots of a v2 environment's writable disk (`save` supports `--no-start`, `list` supports `--json`, `ls`/`remove` aliases exist).
 - `dqd kernel import|extract|pack|list|inspect|rm`: manage local v2 Kernel Bundles cached under `$DQD_CACHE/kernels/` using the unprivileged `dqd-builder` container (`list`/`inspect` support `--json`). Cached names can be passed directly to `dqd up --kernel <name>`.
 - `dqd builder prebuild|vm|export|validate`: render declarative base Dockerfiles (`prebuild`), compile a container image into a v2 VM image (`vm`), export a v2 VM image/bundle to a standalone BIOS/UEFI bootable `qcow2`/`raw` disk (`export`), or validate a v2 bundle (`validate`) — all unprivileged and offline (`--network=none --cap-drop=ALL`) via `dqd-builder`.
-- `dqd update`: refresh the remote catalog; `--check` only reports differences from the embedded snapshot.
+- `dqd update`: fetch the remote catalog, update the local catalog cache (`catalog-remote.json`, consumed by `list`, `ps`, and completions), and re-fetch remote-cached environments; `--check` only reports differences from the embedded snapshot.
 
 Environment arguments resolve in order: local directory (repo/dev mode) → remote cache → embedded snapshot → remote fetch.
 
@@ -90,5 +91,5 @@ Only use `docker-compose.kvm.yml` directly when `/dev/kvm` exists.
 - `dqd kernel` and `dqd builder` run inside the unprivileged `ghcr.io/ctrsploit/dqd-builder` container (override with `--builder-image` or `DQD_BUILDER_IMAGE`); repository-wide environment builds and CI orchestration still live in `Makefile`.
 - The source of truth for SSH ports is `<env>/docker-compose.yml`.
 - A local process occupying a configured SSH port is a runtime issue; do not change repository port config solely for that.
-- Remote-update prompts never block non-interactive runs; disable remote checks with `--no-update`.
+- Remote-update prompts never block non-interactive runs; `--no-update` disables remote checks for offline use (emitting a stderr staleness notice on `dqd list`), so do not pass `--no-update` when verifying whether an environment exists upstream.
 - When environment files change, regenerate and commit `catalog.json` + `cli/internal/embedded/live/` via `make generate-catalog` (CI gate: `make check-catalog`).

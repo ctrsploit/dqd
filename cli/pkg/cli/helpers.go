@@ -84,6 +84,13 @@ func (a *App) resolveClusterParent(e *catalog.Env) string {
 		return ""
 	}
 	clusterPath := e.Cluster
+	if clusterPath == "" {
+		if ix, _, _ := a.offlineIndex(); ix != nil {
+			if indexed := ix.Env(e.Path); indexed != nil {
+				clusterPath = indexed.Cluster
+			}
+		}
+	}
 	if clusterPath == "" && a.Resolver != nil {
 		if ix := a.Resolver.Index(); ix != nil {
 			if indexed := ix.Env(e.Path); indexed != nil {

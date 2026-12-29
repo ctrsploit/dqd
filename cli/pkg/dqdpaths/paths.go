@@ -56,6 +56,25 @@ func RemoteCacheDir() (string, error) {
 	return filepath.Join(dir, "remote"), nil
 }
 
+// RemoteCatalogPath is where the fetched remote catalog.json is cached.
+func RemoteCatalogPath() (string, error) {
+	dir, err := CacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "catalog-remote.json"), nil
+}
+
+// RemoteCatalogMetaPath stores cache metadata (ETag, timestamps, source ref,
+// embedded commit) alongside RemoteCatalogPath.
+func RemoteCatalogMetaPath() (string, error) {
+	dir, err := CacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "catalog-remote.meta.json"), nil
+}
+
 // KeysDir is where the embedded dqd SSH key pair is materialized.
 func KeysDir() (string, error) {
 	dir, err := ConfigDir()

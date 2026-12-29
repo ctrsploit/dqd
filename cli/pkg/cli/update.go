@@ -23,17 +23,35 @@ func (a *App) updateCmd() *cobra.Command {
 		Short: "Fetch the remote catalog and refresh remote-cached environments",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rix, err := remote.FetchIndex(a.Remote)
-			if err != nil {
-				return err
+			if a.noUpdateFlag {
+				return fmt.Errorf("cannot combine update with --no-update")
+			}
+			var (
+				rix *catalog.Index
+				err error
+			)
+			if checkOnly {
+				rix, err = remote.FetchIndex(a.Remote)
+				if err != nil {
+					return err
+				}
+			} else {
+				out, ferr := a.fetchAndCacheRemoteCatalog(a.Remote, false)
+				if ferr != nil {
+					return ferr
+				}
+				if out.CacheErr != nil {
+					return fmt.Errorf("save local catalog cache: %w", out.CacheErr)
+				}
+				rix = out.Index
 			}
 			local := a.Identity.Index
 			if local == nil {
 				local = &catalog.Index{}
 			}
 			diff := remote.Of(local, rix)
-			a.printf("remote %s vs embedded %s: %d changed, %d added, %d removed\n",
-				shortCommit(rix.Commit), shortCommit(local.Commit),
+			a.printf("remote (%s) vs embedded (%s): %d changed, %d added, %d removed\n",
+				remoteIndexLabel(rix), shortCommit(local.Commit),
 				len(diff.Changed), len(diff.Added), len(diff.Removed))
 			for _, group := range []struct {
 				label string
@@ -59,14 +77,6 @@ func (a *App) updateCmd() *cobra.Command {
 				return nil
 			}
 
-			// persist the fetched catalog for later runs / inspection
-			if cacheDir, err := dqdpaths.CacheDir(); err == nil {
-				if data, err := catalog.MarshalIndex(rix); err == nil {
-					_ = os.MkdirAll(cacheDir, 0o755)
-					_ = os.WriteFile(filepath.Join(cacheDir, "catalog-remote.json"), data, 0o644)
-				}
-			}
-
 			// re-fetch environments whose configs already come from remote
 			remoteRoot, err := dqdpaths.RemoteCacheDir()
 			if err != nil {
@@ -84,7 +94,8 @@ func (a *App) updateCmd() *cobra.Command {
 				}
 				refreshed++
 			}
-			a.printf("refreshed %d remote-cached environment(s)\n", refreshed)
+			a.printf("updated local catalog cache (%d environments); refreshed %d remote-cached environment(s)\n",
+				len(rix.Envs), refreshed)
 			return nil
 		},
 	}

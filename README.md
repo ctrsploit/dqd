@@ -61,7 +61,7 @@ All three produce the same self-contained binary: the config snapshot (`cli/inte
 
 ```bash
 # Common workflow
-dqd list                                      # component summary, offline from embedded snapshot
+dqd list                                      # component summary (uses TTL-cached remote catalog; --remote forces refresh)
 dqd list runc                                 # expand one component (also: --v2, --search <q>, --all, --json)
 dqd up -w ubuntu/24.04                        # start and wait for readiness (works for clusters too)
 dqd ready ubuntu/24.04                        # wait for dqd-agent or SSH readiness
@@ -98,8 +98,9 @@ remote config differs for ubuntu/24.04 (embedded f365dfeb, remote a1994be)
 [r] use remote this time  [e] keep embedded  [R] always remote  [E] always embedded
 ```
 
-- `dqd update` refreshes the remote catalog and re-fetches remote-cached environments; `dqd update --check` only reports differences.
-- Environment variables: `DQD_RAW_BASE` (raw-content mirror, e.g. a ghproxy prefix), `DQD_REF` (git ref, default `main`), `GITHUB_TOKEN` (private forks), `DQD_CACHE`/`DQD_CONFIG` (cache and config dirs), `DQD_BUILDER_IMAGE` (override `dqd-builder` image), `DQD_V2_RUNTIME_IMAGE` (override v2 QEMU runtime image), `DQD_NO_AGENT=1` (force SSH fallback), `--no-update` (never contact the remote for this run).
+- `dqd update` refreshes the remote catalog cache (`catalog-remote.json`, automatically consumed by `dqd list`, `dqd ps`, and shell completions) and re-fetches remote-cached environments; `dqd update --check` only reports differences.
+- `dqd list` automatically revalidates the remote catalog cache via ETag once per `DQD_CATALOG_TTL` (default `1h`) and falls back gracefully to the local cache or embedded snapshot when offline, printing a stderr notice whenever remote checks are skipped or unreachable. Pass `--remote` to force an upstream check.
+- Environment variables: `DQD_RAW_BASE` (raw-content mirror, e.g. a ghproxy prefix), `DQD_REF` (git ref, default `main`), `DQD_CATALOG_TTL` (remote catalog auto-refresh interval, default `1h`), `GITHUB_TOKEN` (private forks), `DQD_CACHE`/`DQD_CONFIG` (cache and config dirs), `DQD_BUILDER_IMAGE` (override `dqd-builder` image), `DQD_V2_RUNTIME_IMAGE` (override v2 QEMU runtime image), `DQD_NO_AGENT=1` (force SSH fallback), `--no-update` (never contact the remote for this run).
 
 ### Catalog
 

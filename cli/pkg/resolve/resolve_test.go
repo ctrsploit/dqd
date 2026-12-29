@@ -224,6 +224,85 @@ func TestResolveRemoteDeciderOverride(t *testing.T) {
 	}
 }
 
+func TestResolveRemoteIndexMetadataAndNotFoundHint(t *testing.T) {
+	_, ix, tree := buildFixture(t)
+	remoteIx := &catalog.Index{
+		Envs: append(append([]catalog.Env(nil), ix.Envs...),
+			catalog.Env{
+				Path:        "vul/cve-2026-52910",
+				HasCompose:  true,
+				Project:     "cve-2026-52910",
+				SSHUser:     "researcher",
+				SSHPassword: "secret",
+			},
+			catalog.Env{
+				Path:       "kernel/ubuntu-6.8.0-146",
+				HasCompose: false,
+				Project:    "ubuntu-6-8-0-146",
+			},
+		),
+	}
+
+	t.Setenv("DQD_CACHE", t.TempDir())
+	t.Setenv("DQD_CONFIG", t.TempDir())
+	r, err := New(Options{CLIName: "dqd-pro", Index: ix, Tree: tree, RemoteIndex: remoteIx})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Build-only env in remote catalog must report build-only, not --no-update hint.
+	_, err = r.Resolve("kernel/ubuntu-6.8.0-146")
+	if err == nil || !containsAll(err.Error(), "no docker-compose.yml", "build-only") {
+		t.Fatalf("expected build-only error for remote build-only env, got: %v", err)
+	}
+
+	// When remote compose files are absent and Remote decider is nil (--no-update),
+	// error should explain that the env exists in cached remote catalog, use CLIName,
+	// and not falsely tell the user to run `dqd update`.
+	_, err = r.Resolve("vul/cve-2026-52910")
+	if err == nil || !containsAll(err.Error(), "cached remote catalog", "--no-update", "dqd-pro") {
+		t.Fatalf("expected branded cached remote catalog hint, got: %v", err)
+	}
+	if bytes.Contains([]byte(err.Error()), []byte("dqd update")) {
+		t.Fatalf("error should not falsely recommend `dqd update`: %v", err)
+	}
+
+	// Unknown env suggestion uses CLIName.
+	_, err = r.Resolve("totally/unknown")
+	if err == nil || !containsAll(err.Error(), "dqd-pro list") {
+		t.Fatalf("expected branded list hint, got: %v", err)
+	}
+
+	// Once remote compose files exist under Channel 2, creds must be restored from RemoteIndex.
+	remoteRoot, _ := dqdpaths.RemoteCacheDir()
+	dir := filepath.Join(remoteRoot, "vul/cve-2026-52910")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "docker-compose.yml"), []byte(testCompose), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.Resolve("vul/cve-2026-52910")
+	if err != nil {
+		t.Fatalf("Resolve(remote cache) failed: %v", err)
+	}
+	if res.Source != SourceRemoteCache {
+		t.Fatalf("Source = %s, want remote-cache", res.Source)
+	}
+	if res.Env.SSHUser != "researcher" || res.Env.SSHPassword != "secret" {
+		t.Fatalf("creds = %s/%s, want researcher/secret from RemoteIndex", res.Env.SSHUser, res.Env.SSHPassword)
+	}
+}
+
+func containsAll(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if !bytes.Contains([]byte(s), []byte(sub)) {
+			return false
+		}
+	}
+	return true
+}
+
 type fakeDecider struct {
 	dir, path string
 	meta      *catalog.Env

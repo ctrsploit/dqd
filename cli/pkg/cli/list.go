@@ -1,13 +1,11 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/ctrsploit/dqd/cli/pkg/catalog"
-	"github.com/ctrsploit/dqd/cli/pkg/remote"
 )
 
 // listCmd lists environments. Default is a per-component summary
@@ -33,17 +31,14 @@ func (a *App) listCmd() *cobra.Command {
 			if len(args) == 1 {
 				prefix = cleanEnvArg(args[0])
 			}
-			ix := a.Identity.Index
-			if useRemote {
-				var err error
-				ix, err = remote.FetchIndex(a.Remote)
-				if err != nil {
-					return fmt.Errorf("--remote: %w", err)
-				}
+			cat, err := a.resolveCatalog(useRemote)
+			if err != nil {
+				return err
 			}
-			if ix == nil {
-				return fmt.Errorf("no embedded snapshot in this build (run `make cli`)")
+			if cat.StaleNote != "" {
+				a.eprintf("%s", cat.StaleNote)
 			}
+			ix := cat.Index
 
 			searchLower := strings.ToLower(strings.TrimSpace(search))
 			filtered := filterEnvs(ix.Envs, prefix, onlyV2, searchLower)
@@ -59,7 +54,7 @@ func (a *App) listCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&useRemote, "remote", false, "list from the remote repository catalog instead of the embedded snapshot")
+	cmd.Flags().BoolVar(&useRemote, "remote", false, "force fetching the latest catalog from the remote repository")
 	cmd.Flags().BoolVar(&all, "all", false, "print every environment instead of the component summary")
 	cmd.Flags().BoolVar(&onlyV2, "v2", false, "show only Builder v2 environments")
 	cmd.Flags().StringVar(&search, "search", "", "filter environments by case-insensitive substring (matches path or image)")

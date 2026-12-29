@@ -28,6 +28,12 @@ func (a *App) versionCmd() *cobra.Command {
 				}
 				a.printf("embedded snapshot: %s\n", snapshot)
 			}
+			if cachedIx, meta, modTime, ok := loadRemoteCatalogCache(); ok {
+				if usable, _ := validateRemoteCache(meta, modTime, a.embeddedCommit(), a.embeddedHash(), a.Remote); usable {
+					a.printf("remote cache: %d environments (updated %s)\n",
+						len(cachedIx.Envs), cacheDateLabel(meta, modTime))
+				}
+			}
 		},
 	}
 }
