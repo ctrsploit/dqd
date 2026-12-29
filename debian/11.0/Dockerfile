@@ -19,8 +19,10 @@ ARG SSH_PASSWORD
 ARG SSH_PUB_KEY
 ARG HOSTNAME
 
-# install kernel, init, networking, ssh, and common packages (v2-ready rootfs)
-RUN apt-get update && \
+# Debian 11 (bullseye) reached LTS EOL and moved to archive.debian.org
+RUN printf 'deb http://archive.debian.org/debian bullseye main\ndeb http://archive.debian.org/debian-security bullseye-security main\n' > /etc/apt/sources.list && \
+    printf 'Acquire::Check-Valid-Until "false";\n' > /etc/apt/apt.conf.d/99archive && \
+    apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         linux-image-amd64 \
         systemd \

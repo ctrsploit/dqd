@@ -1,5 +1,5 @@
 {
-  "commit": "768e0b4ae32761d20f01a34f8abcdebb300b6a36",
+  "commit": "8057b54bde453b02c9202ec1bdd45645a3469bc8",
   "envs": [
     {
       "path": "bubblewrap/v0.13.1",
@@ -2058,9 +2058,9 @@
     {
       "path": "debian/11.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/debian-11.0:v0.2.0",
+      "image": "ghcr.io/ctrsploit/debian-11.0:v0.2.1",
       "env_image": "debian-11.0",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "11000:22"
       ],
@@ -2073,7 +2073,7 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:443b2e6ff6b5c89a3bb7243b2d5fe43a916d719fa7db190a554a2ce2d5c12c3b"
+      "compose_hash": "sha256:a2c583d9dd39be62ccec310bd89bedc4e9110dcb9b6b29def8a83ea57f43b078"
     },
     {
       "path": "debian/12.0",
