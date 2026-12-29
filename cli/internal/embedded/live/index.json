@@ -1,5 +1,5 @@
 {
-  "commit": "43d0b136cc4b79a01b266164ba3e0745ddc5bdc8",
+  "commit": "78ab02cb4712afe49a4bcfc8ba5ca596861e87f8",
   "envs": [
     {
       "path": "bubblewrap/v0.13.1",
@@ -10403,19 +10403,30 @@
   ],
   "kernels": [
     {
+      "path": "kernel/debian-12/6.1.0-50",
+      "name": "debian-12/6.1.0-50",
+      "image": "ghcr.io/ctrsploit/kernel-debian-12-6.1.0-50:v0.1.0",
+      "env_image": "kernel-debian-12-6.1.0-50",
+      "env_version": "v0.1.0",
+      "mode": "kernel",
+      "builder_version": 2
+    },
+    {
       "path": "kernel/ubuntu-24.04/6.8.0-142",
       "name": "ubuntu-24.04/6.8.0-142",
-      "image": "ghcr.io/ctrsploit/kernel-ubuntu-24.04-6.8.0-142:v0.1.0",
+      "image": "ghcr.io/ctrsploit/kernel-ubuntu-24.04-6.8.0-142:v0.2.0",
       "env_image": "kernel-ubuntu-24.04-6.8.0-142",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
+      "mode": "kernel",
       "builder_version": 2
     },
     {
       "path": "kernel/ubuntu-24.04/6.8.0-146",
       "name": "ubuntu-24.04/6.8.0-146",
-      "image": "ghcr.io/ctrsploit/kernel-ubuntu-24.04-6.8.0-146:v0.1.0",
+      "image": "ghcr.io/ctrsploit/kernel-ubuntu-24.04-6.8.0-146:v0.2.0",
       "env_image": "kernel-ubuntu-24.04-6.8.0-146",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
+      "mode": "kernel",
       "builder_version": 2
     }
   ]
