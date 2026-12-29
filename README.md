@@ -901,5 +901,6 @@ remote config differs for ubuntu/24.04 (embedded f365dfeb, remote a1994be)
 
 | image | note |
 |-----|-----|
-| [ubuntu-24.04/6.8.0-146](./kernel/ubuntu-24.04/6.8.0-146/) | Builder v2 kernel bundle: Ubuntu 24.04 `6.8.0-146-generic` (`6.8.0-146.146`, CVE-2026-52910 fix) |
-| [ubuntu-24.04/6.8.0-142](./kernel/ubuntu-24.04/6.8.0-142/) | Builder v2 kernel bundle: Ubuntu 24.04 `6.8.0-142-generic` (`6.8.0-142.142`, pre-CVE-2026-52910 fix) |
+| [debian-12/6.1.0-50](./kernel/debian-12/6.1.0-50/) | Builder v2 pure kernel bundle (`+ -dbg`): Debian 12 `6.1.0-50-amd64` (`6.1.176-1`) |
+| [ubuntu-24.04/6.8.0-146](./kernel/ubuntu-24.04/6.8.0-146/) | Builder v2 pure kernel bundle (`+ -dbg`): Ubuntu 24.04 `6.8.0-146-generic` (`6.8.0-146.146`, CVE-2026-52910 fix) |
+| [ubuntu-24.04/6.8.0-142](./kernel/ubuntu-24.04/6.8.0-142/) | Builder v2 pure kernel bundle (`+ -dbg`): Ubuntu 24.04 `6.8.0-142-generic` (`6.8.0-142.142`, pre-CVE-2026-52910 fix) |
