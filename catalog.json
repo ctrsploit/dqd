@@ -8998,9 +8998,9 @@
     {
       "path": "ubuntu/20.04",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/ubuntu-20.04:v0.3.0",
+      "image": "ghcr.io/ctrsploit/ubuntu-20.04:v0.4.0",
       "env_image": "ubuntu-20.04",
-      "env_version": "v0.3.0",
+      "env_version": "v0.4.0",
       "ports": [
         "20040:22"
       ],
@@ -9012,7 +9012,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:fc3aca47f5e1ca18c9de79e24e1ff46f322114ad03e8233e358124b9bdc0b7ec"
+      "builder_version": 2,
+      "compose_hash": "sha256:e8241eb558728bbfa990ae7a73be18bbecfed17b540602dfc91819f2ec2dd412"
     },
     {
       "path": "ubuntu/22.04-dbg",
@@ -9035,9 +9036,9 @@
     {
       "path": "ubuntu/22.04",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/ubuntu-22.04:v0.3.0",
+      "image": "ghcr.io/ctrsploit/ubuntu-22.04:v0.4.0",
       "env_image": "ubuntu-22.04",
-      "env_version": "v0.3.0",
+      "env_version": "v0.4.0",
       "ports": [
         "22040:22"
       ],
@@ -9049,14 +9050,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:c7a5d1b80aad5c4eddea2ab4e86b042016aae372ea70f25c621d105f4e7bd239"
+      "builder_version": 2,
+      "compose_hash": "sha256:b0f98b166b0109f386133278b20941a7e187592352def2831bd2be987dd7b438"
     },
     {
       "path": "ubuntu/24.04",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/ubuntu-24.04:v0.5.1",
+      "image": "ghcr.io/ctrsploit/ubuntu-24.04:v0.5.2",
       "env_image": "ubuntu-24.04",
-      "env_version": "v0.5.1",
+      "env_version": "v0.5.2",
       "ports": [
         "24040:22"
       ],
@@ -9069,14 +9071,14 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:037eb88035ad3f90b6ed11f239423f80c89caf254f949ce0c51df6792fbf1778"
+      "compose_hash": "sha256:e423807be2eadb3a4a7423bccb9ba14fefb2ef538509d722ef9550283360b5ef"
     },
     {
       "path": "ubuntu/26.04",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/ubuntu-26.04:v0.1.0",
+      "image": "ghcr.io/ctrsploit/ubuntu-26.04:v0.2.0",
       "env_image": "ubuntu-26.04",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "26040:22"
       ],
@@ -9088,7 +9090,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:46c1dc3ee4caeec8d06dd58479a7c16de98521d016ab5026deeeeadb7abdaade"
+      "builder_version": 2,
+      "compose_hash": "sha256:d297dfc7d976e80012613701550f6020061b02a5513c51c49b28f5733870b88d"
     },
     {
       "path": "vul/cve-2016-8867",
