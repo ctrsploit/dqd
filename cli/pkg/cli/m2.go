@@ -60,6 +60,35 @@ func isLocalKernelSpec(raw string) bool {
 	return false
 }
 
+// resolveKernelSpec extends resolveKernelSource with catalog short-name lookup
+// (e.g. "ubuntu-24.04/6.8.0-142" or "kernel/ubuntu-24.04/6.8.0-142") so users
+// can reference official kernel/ assets without typing full OCI image refs.
+func (a *App) resolveKernelSpec(c context.Context, raw string, progressOut io.Writer) (hostDir string, imageRef string, err error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", "", nil
+	}
+	if !isLocalKernelSpec(trimmed) && !strings.Contains(trimmed, ":") {
+		// Check local $DQD_CACHE/kernels/<trimmed> first before catalog lookup.
+		foundLocalCache := false
+		if snapshotNameRE.MatchString(trimmed) {
+			if cacheRoot, cerr := dqdpaths.KernelCacheDir(); cerr == nil {
+				if _, serr := os.Stat(filepath.Join(cacheRoot, trimmed, "kernel-meta.json")); serr == nil {
+					foundLocalCache = true
+				}
+			}
+		}
+		if !foundLocalCache {
+			if cat, cerr := a.resolveCatalog(false); cerr == nil && cat != nil && cat.Index != nil {
+				if ka := cat.Index.Kernel(trimmed); ka != nil && ka.Image != "" {
+					trimmed = ka.Image
+				}
+			}
+		}
+	}
+	return resolveKernelSource(c, trimmed, progressOut)
+}
+
 // resolveKernelSource resolves `--kernel <path|image>` into an absolute host
 // Kernel Bundle directory ready for read-only bind-mounting into dqd-launch.
 // Local paths are validated zero-copy in place; OCI image refs (either a

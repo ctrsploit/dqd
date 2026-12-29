@@ -165,13 +165,22 @@ run_vm_dqd_phase() {
         cleanup_cluster_buildx
         trap 'make post-clean ENV="${MASTER}" >/dev/null 2>&1 || true; make post-clean ENV="${WORKER}" >/dev/null 2>&1 || true' EXIT
 
-        log "building v2 vm/dqd/push for ${MASTER}"
-        make ci ENV="${MASTER}" CI_MAKE_TARGETS="clean vm dqd push"
-        rm -rf "${MASTER}/.v2-oci" "${MASTER}/.v2-work"
+        log "building v2 vm/dqd for ${MASTER} (holding push until cluster smoke passes)"
+        make ci ENV="${MASTER}" CI_MAKE_TARGETS="clean vm dqd"
+        rm -rf "${MASTER}/.v2-work"
+
+        log "building v2 vm/dqd for ${WORKER} (reusing ${MASTER}/.v2-bundle)"
+        make ci ENV="${WORKER}" CI_MAKE_TARGETS="clean vm dqd"
+
+        log "running pre-push cluster smoke validation for ${CLUSTER_DIR}"
+        bash "${SCRIPT_DIR}/ci_smoke.sh" --cluster "${CLUSTER_DIR}"
+
+        log "pushing verified v2 cluster images (${MASTER}, ${WORKER})"
+        make ci ENV="${MASTER}" CI_MAKE_TARGETS="push"
+        rm -rf "${MASTER}/.v2-oci" "${MASTER}/.v2-oci-dbg"
         cleanup_v2_env_images "${MASTER}"
 
-        log "building v2 vm/dqd/push for ${WORKER} (reusing ${MASTER}/.v2-bundle)"
-        make ci ENV="${WORKER}" CI_MAKE_TARGETS="clean vm dqd push post-clean"
+        make ci ENV="${WORKER}" CI_MAKE_TARGETS="push post-clean"
         cleanup_v2_env_images "${WORKER}"
 
         make post-clean ENV="${MASTER}"
@@ -181,7 +190,7 @@ run_vm_dqd_phase() {
 
     for env in "${MASTER}" "${WORKER}"; do
         log "building vm/dqd for ${env}"
-        make ci ENV="${env}" CI_MAKE_TARGETS="clean vm dqd push post-clean"
+        make ci ENV="${env}" CI_MAKE_TARGETS="clean vm dqd smoke push post-clean"
         docker image rm -f "$(sed -n 's/^image: *//p' "${env}/docker-compose.yml" | head -n1)" || true
     done
 }

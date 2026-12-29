@@ -57,7 +57,7 @@ func (a *App) upCmd() *cobra.Command {
 			if res.Env.BuilderVersion == 2 || hasV2Overrides {
 				var absKernelDir, kernelRef string
 				if strings.TrimSpace(kernelSpec) != "" {
-					absKernelDir, kernelRef, err = resolveKernelSource(ctx(), kernelSpec, a.Stderr)
+					absKernelDir, kernelRef, err = a.resolveKernelSpec(ctx(), kernelSpec, a.Stderr)
 					if err != nil {
 						return err
 					}

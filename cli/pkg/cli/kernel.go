@@ -35,7 +35,7 @@ func (a *App) kernelCmd() *cobra.Command {
 	var builderImage string
 	parent := &cobra.Command{
 		Use:   "kernel",
-		Short: "Manage v2 Kernel Bundles (import, extract, pack, list, inspect, rm)",
+		Short: "Manage v2 Kernel Bundles (import, extract, pack, pull, list, inspect, rm)",
 	}
 	parent.PersistentFlags().StringVar(&builderImage, "builder-image", "",
 		"override dqd-builder container image (default $DQD_BUILDER_IMAGE or "+DefaultBuilderImage+")")
@@ -44,6 +44,7 @@ func (a *App) kernelCmd() *cobra.Command {
 		a.kernelImportCmd(&builderImage),
 		a.kernelExtractCmd(&builderImage),
 		a.kernelPackCmd(&builderImage),
+		a.kernelPullCmd(),
 		a.kernelListCmd(),
 		a.kernelInspectCmd(),
 		a.kernelRmCmd(),
@@ -470,14 +471,80 @@ func (a *App) kernelPackCmd(builderImage *string) *cobra.Command {
 	return cmd
 }
 
+func (a *App) kernelPullCmd() *cobra.Command {
+	var useRemote bool
+	cmd := &cobra.Command{
+		Use:   "pull <catalog-name|oci-ref>",
+		Short: "Pull and cache a published v2 Kernel Bundle into $DQD_CACHE/kernels/",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			raw := strings.TrimSpace(args[0])
+			ref := raw
+			if !strings.Contains(raw, ":") {
+				if cat, err := a.resolveCatalog(useRemote); err == nil && cat != nil && cat.Index != nil {
+					if ka := cat.Index.Kernel(raw); ka != nil && ka.Image != "" {
+						ref = ka.Image
+					}
+				}
+			}
+			hostDir, imgRef, err := resolveKernelSource(ctx(), ref, a.Stderr)
+			if err != nil {
+				return err
+			}
+			if imgRef != "" {
+				a.printf("kernel bundle cached: %s (%s)\n", hostDir, imgRef)
+			} else {
+				a.printf("kernel bundle ready: %s\n", hostDir)
+			}
+			a.printf("use: %s up --kernel %s <env>\n", a.cliName(), raw)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&useRemote, "remote", false, "force refreshing the catalog from the remote repository")
+	return cmd
+}
+
 func (a *App) kernelListCmd() *cobra.Command {
-	var asJSON bool
+	var (
+		asJSON     bool
+		useCatalog bool
+		useRemote  bool
+	)
 	cmd := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
-		Short:   "List cached and imported Kernel Bundles",
+		Short:   "List cached local Kernel Bundles or cataloged official kernels (--catalog/--remote)",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if useCatalog || useRemote {
+				cat, err := a.resolveCatalog(useRemote)
+				if err != nil {
+					return err
+				}
+				if cat.StaleNote != "" {
+					a.eprintf("%s", cat.StaleNote)
+				}
+				kernels := cat.Index.Kernels
+				if asJSON {
+					return writeJSON(a.Stdout, kernels)
+				}
+				if len(kernels) == 0 {
+					a.printf("No official Kernel Bundles found in catalog.\n")
+					return nil
+				}
+				tw := tabwriter.NewWriter(a.Stdout, 0, 4, 2, ' ', 0)
+				fmt.Fprintln(tw, "NAME\tMODE\tIMAGE")
+				for _, k := range kernels {
+					mode := k.Mode
+					if mode == "" {
+						mode = "v2"
+					}
+					fmt.Fprintf(tw, "%s\t%s\t%s\n", k.Name, mode, k.Image)
+				}
+				_ = tw.Flush()
+				return nil
+			}
+
 			root, err := dqdpaths.KernelCacheDir()
 			if err != nil {
 				return err
@@ -513,7 +580,7 @@ func (a *App) kernelListCmd() *cobra.Command {
 			}
 			if len(entries) == 0 {
 				a.printf("No Kernel Bundles cached under %s.\n", root)
-				a.printf("import: %s kernel import --kernel-image <bzImage>   extract: %s kernel extract --from-dir <dir>\n",
+				a.printf("import: %s kernel import --kernel-image <bzImage>   catalog: %s kernel list --remote\n",
 					a.Identity.Name, a.Identity.Name)
 				return nil
 			}
@@ -531,6 +598,8 @@ func (a *App) kernelListCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "output as JSON")
+	cmd.Flags().BoolVar(&useCatalog, "catalog", false, "list official Kernel Bundles from the catalog (local/cache/embedded)")
+	cmd.Flags().BoolVar(&useRemote, "remote", false, "force fetching official Kernel Bundles from the remote catalog")
 	return cmd
 }
 

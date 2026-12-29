@@ -331,5 +331,21 @@ class TestCiDag(unittest.TestCase):
         )
 
 
+    def test_v2_kernel_mode_does_not_depend_on_dqd_v2(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._write(root, "dqd/v2/.env", "VERSION=v2.0.5\nIMAGE=dqd\n")
+            self._write(root, "dqd/v2/Dockerfile", "FROM alpine:3.21\n")
+            self._write(
+                root,
+                "kernel/ubuntu-24.04/6.8.0-142/.env",
+                "VERSION=v0.2.0\nIMAGE=kernel-ubuntu-24.04-6.8.0-142\nBUILDER=v2\nV2_MODE=kernel\n",
+            )
+            self._write(root, "kernel/ubuntu-24.04/6.8.0-142/Dockerfile", "FROM ubuntu:24.04\n")
+            res = ci_dag.build_dag(root, ["dqd/v2/.env", "kernel/ubuntu-24.04/6.8.0-142/.env"])
+            self.assertEqual(res["waves"], [["dqd/v2", "kernel/ubuntu-24.04/6.8.0-142"]])
+            self.assertEqual(res["edges"], {})
+
+
 if __name__ == "__main__":
     unittest.main()

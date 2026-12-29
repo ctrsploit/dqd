@@ -130,17 +130,74 @@ KERNEL=false
 
 ### Builder v2 Environments (`BUILDER=v2`)
 
-New or migrated environments can opt into rootless Builder v2 (`script/v2_build.sh` + `ghcr.io/ctrsploit/dqd-builder` + `ghcr.io/ctrsploit/dqd:ctr_v2.*`) by setting `BUILDER=v2` in `<ENV>/.env` (v1 `d2vm` remains the default when omitted).
+**Default policy for new environments:** All newly added environments must use `BUILDER=v2` (and align on `Makefile`'s `DQD_V2_RUNTIME_IMAGE` baseline, currently `ghcr.io/ctrsploit/dqd:ctr_v2.0.4`). Only historical exceptions that explicitly require legacy `d2vm` behavior may omit `BUILDER=v2`, and must document why via `# V1_LEGACY_OK: <reason>` in `<ENV>/.env`. Existing v1 environments remain untouched until migrated (always bump `VERSION=` when migrating an existing env so the old v1 tag stays immutable in GHCR).
 
 Key `.env` variables consumed by `script/v2_build.sh`:
 
 - `BUILDER=v2`: switches `make vm`, `make dqd`, and `make push-dqd` to the unprivileged streaming pipeline (zero `--privileged`, zero `docker.sock` inside builder, zero `libguestfs`/`virt-sparsify`).
 - `V2_PARENT_ENV`: relative path to parent v2 env (e.g. `ubuntu/24.04`) for incremental logical layer diffing and cross-repo GHCR blob mounting.
-- `V2_KERNEL_ENV`: relative path to a separate env providing the kernel bundle (e.g. for CVE kernel labs or K8s nodes inheriting a base kernel).
+- `V2_KERNEL_ENV`: relative path to a separate env providing the kernel bundle (e.g. `kernel/ubuntu-24.04/6.8.0-142` for CVE kernel labs or K8s nodes inheriting a base kernel).
 - `V2_SHARED_DATA_ENV`: relative path to an existing v2 env providing seeded non-overlay `ext4` data disks (e.g. `cluster/worker` setting `V2_SHARED_DATA_ENV=kubernetes/v1.34.0/containerd/v2.1.4/cluster/master` to share `/var/lib/containerd`).
 - `V2_DATA_MOUNTS`: comma-separated real `ext4` runtime data mount specs in `<id>:<mountpoint>[:empty|:seeded]` format (e.g. `docker:/var/lib/docker:empty`, `containerd:/var/lib/containerd:seeded`; `/var/lib/{docker,containerd,containers}` are auto-detected by default, so this is only needed for overrides or custom paths).
-- `V2_ENABLE_AGENT=true` and optional `V2_READY_PROBES`: inject static `dqd-agent` (`virtio-serial`) for fast readiness/exec/scp.
+- `V2_ENABLE_AGENT=true` and optional `V2_READY_PROBES`: inject static `dqd-agent` (`virtio-serial`) for fast readiness/exec/scp (recommended on all bootable v2 VMs).
+- `V2_MODE=kernel`: switches `make vm`/`make dqd`/`make push-dqd` to build and publish a standalone `FROM scratch` pure-kernel OCI artifact (no rootfs or runtime image layers). Set `V2_KERNEL_PUBLISH_DBG=true` to also publish `<VERSION>-dbg` / `latest-dbg` tags with the separated `debug/vmlinux` + `config` layer sharing Layer 0, or `V2_KERNEL_INCLUDE_DEBUG=true` on a dedicated `-dbg` env.
 - `V2_ARCH` (`amd64`|`arm64`), `V2_STORAGE_MODE` (`layered_overlay`|`single_ext4`), `V2_FORMAT` (`erofs`|`squashfs`|`ext4`|`qcow2`), `V2_LAYER_ID`, `V2_HOSTNAME`, `V2_CTR_VERSION`.
+
+#### Standard v2 `.env` Templates (5 Environment Classes)
+
+1. **OS Base** (e.g. `ubuntu/24.04/.env`):
+   ```env
+   VERSION=v0.5.1
+   IMAGE=ubuntu-24.04
+   COMPOSE_PROJECT_NAME=ubuntu-24-04
+   BUILDER=v2
+   V2_ENABLE_AGENT=true
+   ```
+2. **Container Runtime** (e.g. `runc/v1.6.1/.env`, `docker/v29.4.1/.env`):
+   ```env
+   VERSION=v0.1.0
+   IMAGE=runc-v1.6.1
+   COMPOSE_PROJECT_NAME=runc-1-6-1
+   BUILDER=v2
+   V2_PARENT_ENV=ubuntu/24.04
+   V2_ENABLE_AGENT=true
+   ```
+3. **Kubernetes (`base` / `init` / `calico` / `cluster`)**:
+   - `base`: `BUILDER=v2`, `SKIP_SSH_CONFIG=true`, `V2_PARENT_ENV=<containerd-or-os-env>`, `V2_KERNEL_ENV=ubuntu/24.04` (when inheriting base kernel)
+   - `init` / `calico`: `BUILDER=v2`, `V2_PARENT_ENV=<parent-stage>`, `V2_ENABLE_AGENT=true`, `V2_READY_PROBES=tcp://127.0.0.1:22`
+   - `cluster/worker`: additionally sets `V2_SHARED_DATA_ENV=<cluster-master-env>` to share seeded `/var/lib/containerd`
+4. **Vulnerability Lab (`vul/<cve>/.env`)**:
+   ```env
+   VERSION=v0.1.0
+   IMAGE=cve-2026-52910
+   COMPOSE_PROJECT_NAME=cve-2026-52910
+   BUILDER=v2
+   V2_PARENT_ENV=docker/v29.4.1
+   V2_KERNEL_ENV=kernel/ubuntu-24.04/6.8.0-142
+   V2_HOSTNAME=cve-2026-52910
+   V2_ENABLE_AGENT=true
+   V2_READY_PROBES=tcp://127.0.0.1:22,unix:///run/docker.sock
+   ```
+5. **Standalone Kernel Asset (`kernel/<distro>/<ver>/.env`)**:
+   ```env
+   VERSION=v0.1.0
+   IMAGE=kernel-ubuntu-24.04-6.8.0-142
+   SKIP_SSH_CONFIG=true
+   BUILDER=v2
+   V2_MODE=kernel
+   # Optional: also emit <VERSION>-dbg / latest-dbg sharing Layer 0 when vmlinux is present
+   # V2_KERNEL_PUBLISH_DBG=true
+   ```
+
+#### Governance & Reuse Checks (`script/v2_audit.py`)
+
+```bash
+python3 script/v2_audit.py stats                                         # v1/v2 migration coverage
+python3 script/v2_audit.py impact ubuntu/24.04                           # downstream impact tree
+python3 script/v2_audit.py check-new-v2                                  # gate newly added envs on BUILDER=v2
+python3 script/v2_audit.py check-reuse --env runc/v1.5.2 --check-config-only
+python3 script/v2_audit.py check-reuse --env runc/v1.5.2                 # verify remote GHCR layer reuse
+```
 
 Notes for v2 environments and Go module changes:
 

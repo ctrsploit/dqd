@@ -83,7 +83,7 @@ Commands:
   pull             Pull an image from a registry directly into an OCI Image Layout
   push             Push an OCI Image Layout directly to a registry (with cross-repo blob mount)
   pack-initramfs   Package a static dqd-init binary into micro-initramfs.<arch>.cpio.gz
-  validate         Validate a vm-manifest.json and its referenced kernel-meta.json (including file SHA256s)
+  validate         Validate a vm-manifest.json or standalone kernel-meta.json (including file SHA256s)
 `)
 }
 
@@ -394,15 +394,77 @@ func runPackInitramfs(args []string) error {
 
 func runValidate(args []string) error {
 	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
-	var manifestPath string
+	var manifestPath, kernelMetaPath string
 	var verifyHashes bool
-	fs.StringVar(&manifestPath, "manifest", "", "Path to vm-manifest.json (required)")
+	fs.StringVar(&manifestPath, "manifest", "", "Path to vm-manifest.json")
+	fs.StringVar(&kernelMetaPath, "kernel-meta", "", "Path to standalone kernel-meta.json")
 	fs.BoolVar(&verifyHashes, "verify-hashes", true, "Verify on-disk artifact SHA256 digests")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if manifestPath == "" {
-		return fmt.Errorf("--manifest is required")
+	if (manifestPath == "") == (kernelMetaPath == "") {
+		return fmt.Errorf("specify exactly one of --manifest or --kernel-meta")
+	}
+
+	checkFileHash := func(label, p, want string) error {
+		_, got, err := disk.FileDigest(p)
+		if err != nil {
+			return fmt.Errorf("%s: %w", label, err)
+		}
+		if got != want {
+			return fmt.Errorf("%s sha256 mismatch: got %s want %s", label, got, want)
+		}
+		return nil
+	}
+
+	verifyKernelArtifacts := func(kernelDir string, k *spec.KernelMeta) error {
+		if err := checkFileHash("kernel image", filepath.Join(kernelDir, filepath.FromSlash(k.Artifacts.Image)), k.Artifacts.ImageSHA256); err != nil {
+			return err
+		}
+		if k.Artifacts.BootModules != "" {
+			if err := checkFileHash("boot_modules", filepath.Join(kernelDir, filepath.FromSlash(k.Artifacts.BootModules)), k.Artifacts.BootModulesSHA256); err != nil {
+				return err
+			}
+		}
+		if k.Artifacts.ModulesImg != "" {
+			if err := checkFileHash("modules_img", filepath.Join(kernelDir, filepath.FromSlash(k.Artifacts.ModulesImg)), k.Artifacts.ModulesImgSHA256); err != nil {
+				return err
+			}
+		}
+		if k.Debug != nil {
+			if k.Debug.Vmlinux != "" {
+				if err := checkFileHash("debug.vmlinux", filepath.Join(kernelDir, filepath.FromSlash(k.Debug.Vmlinux)), k.Debug.VmlinuxSHA256); err != nil {
+					return err
+				}
+			}
+			if k.Debug.Config != "" {
+				if _, err := os.Stat(filepath.Join(kernelDir, filepath.FromSlash(k.Debug.Config))); err != nil {
+					return fmt.Errorf("debug.config: %w", err)
+				}
+			}
+		}
+		return nil
+	}
+
+	if kernelMetaPath != "" {
+		metaBytes, err := os.ReadFile(kernelMetaPath)
+		if err != nil {
+			return fmt.Errorf("read kernel-meta.json: %w", err)
+		}
+		k, err := spec.ParseKernelMeta(metaBytes)
+		if err != nil {
+			return err
+		}
+		kernelDir := filepath.Dir(kernelMetaPath)
+		if verifyHashes {
+			if err := verifyKernelArtifacts(kernelDir, k); err != nil {
+				return err
+			}
+		}
+		hasDebug := k.Debug != nil && k.Debug.Vmlinux != ""
+		fmt.Printf("ok: %s (arch=%s kernel=%s debug=%v)\n",
+			kernelMetaPath, k.Arch, k.Version, hasDebug)
+		return nil
 	}
 
 	manifestBytes, err := os.ReadFile(manifestPath)
@@ -430,44 +492,19 @@ func runValidate(args []string) error {
 	}
 
 	if verifyHashes {
-		check := func(label, p, want string) error {
-			_, got, err := disk.FileDigest(p)
-			if err != nil {
-				return fmt.Errorf("%s: %w", label, err)
-			}
-			if got != want {
-				return fmt.Errorf("%s sha256 mismatch: got %s want %s", label, got, want)
-			}
-			return nil
-		}
-		if err := check("kernel-meta.json", metaPath, m.Kernel.MetaSHA256); err != nil {
+		if err := checkFileHash("kernel-meta.json", metaPath, m.Kernel.MetaSHA256); err != nil {
 			return err
 		}
-		if err := check("kernel image", filepath.Join(kernelDir, filepath.FromSlash(k.Artifacts.Image)), k.Artifacts.ImageSHA256); err != nil {
+		if err := verifyKernelArtifacts(kernelDir, k); err != nil {
 			return err
-		}
-		if k.Artifacts.BootModules != "" {
-			if err := check("boot_modules", filepath.Join(kernelDir, filepath.FromSlash(k.Artifacts.BootModules)), k.Artifacts.BootModulesSHA256); err != nil {
-				return err
-			}
-		}
-		if k.Artifacts.ModulesImg != "" {
-			if err := check("modules_img", filepath.Join(kernelDir, filepath.FromSlash(k.Artifacts.ModulesImg)), k.Artifacts.ModulesImgSHA256); err != nil {
-				return err
-			}
-		}
-		if k.Debug != nil && k.Debug.Vmlinux != "" {
-			if err := check("debug.vmlinux", filepath.Join(kernelDir, filepath.FromSlash(k.Debug.Vmlinux)), k.Debug.VmlinuxSHA256); err != nil {
-				return err
-			}
 		}
 		for _, l := range m.RootfsLayers {
-			if err := check("layer "+l.ID, filepath.Join(baseDir, filepath.FromSlash(l.Path)), l.SHA256); err != nil {
+			if err := checkFileHash("layer "+l.ID, filepath.Join(baseDir, filepath.FromSlash(l.Path)), l.SHA256); err != nil {
 				return err
 			}
 		}
 		if m.Initramfs != nil {
-			if err := check("initramfs", filepath.Join(baseDir, filepath.FromSlash(m.Initramfs.Path)), m.Initramfs.SHA256); err != nil {
+			if err := checkFileHash("initramfs", filepath.Join(baseDir, filepath.FromSlash(m.Initramfs.Path)), m.Initramfs.SHA256); err != nil {
 				return err
 			}
 		}

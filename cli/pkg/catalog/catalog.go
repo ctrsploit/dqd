@@ -54,10 +54,42 @@ func (e *Env) EffectiveBuilderVersion() int {
 	return 1
 }
 
+// KernelAsset describes a standalone Kernel Bundle directory under kernel/.
+type KernelAsset struct {
+	Path           string `json:"path"`                      // e.g. "kernel/ubuntu-24.04/6.8.0-142"
+	Name           string `json:"name"`                      // short name, e.g. "ubuntu-24.04/6.8.0-142"
+	Image          string `json:"image"`                     // published OCI image ref
+	EnvImage       string `json:"env_image,omitempty"`       // .env IMAGE
+	EnvVersion     string `json:"env_version,omitempty"`     // .env VERSION
+	Mode           string `json:"mode,omitempty"`            // .env V2_MODE (e.g. "kernel")
+	BuilderVersion int    `json:"builder_version,omitempty"` // .env BUILDER
+	IncludeDebug   bool   `json:"include_debug,omitempty"`   // .env V2_KERNEL_INCLUDE_DEBUG
+}
+
 // Index is the catalog document (catalog.json / embedded index.json).
 type Index struct {
-	Commit string `json:"commit,omitempty"`
-	Envs   []Env  `json:"envs"`
+	Commit  string        `json:"commit,omitempty"`
+	Envs    []Env         `json:"envs"`
+	Kernels []KernelAsset `json:"kernels,omitempty"`
+}
+
+// Kernel looks up a standalone kernel asset by short name (e.g.
+// "ubuntu-24.04/6.8.0-142") or full repo path ("kernel/ubuntu-24.04/6.8.0-142").
+func (ix *Index) Kernel(ref string) *KernelAsset {
+	if ix == nil {
+		return nil
+	}
+	norm := strings.Trim(strings.TrimSpace(filepath.ToSlash(ref)), "/")
+	if norm == "" {
+		return nil
+	}
+	short := strings.TrimPrefix(norm, "kernel/")
+	for i := range ix.Kernels {
+		if ix.Kernels[i].Name == short || ix.Kernels[i].Path == norm {
+			return &ix.Kernels[i]
+		}
+	}
+	return nil
 }
 
 // Env returns the entry for path, or nil.
@@ -142,6 +174,15 @@ func Generate(repoRoot string) (*Index, error) {
 
 	ix := &Index{Envs: make([]Env, 0, len(envDirs))}
 	for _, rel := range envDirs {
+		slashRel := filepath.ToSlash(rel)
+		if strings.HasPrefix(slashRel, "kernel/") {
+			ka, err := InspectKernel(filepath.Join(rootAbs, rel), slashRel)
+			if err != nil {
+				return nil, err
+			}
+			ix.Kernels = append(ix.Kernels, *ka)
+			continue
+		}
 		env, err := Inspect(filepath.Join(rootAbs, rel), rel)
 		if err != nil {
 			return nil, err
@@ -164,6 +205,44 @@ func Generate(repoRoot string) (*Index, error) {
 		}
 	}
 	return ix, nil
+}
+
+// InspectKernel builds a KernelAsset entry for a directory under kernel/.
+func InspectKernel(dir, rel string) (*KernelAsset, error) {
+	slashRel := filepath.ToSlash(rel)
+	ka := &KernelAsset{
+		Path: slashRel,
+		Name: strings.TrimPrefix(slashRel, "kernel/"),
+	}
+	envPath := filepath.Join(dir, envFileName)
+	envData, err := os.ReadFile(envPath)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", envPath, err)
+	}
+	ef, err := envfile.ParseEnv(envData)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", envPath, err)
+	}
+	ka.EnvImage = ef.Get("IMAGE")
+	ka.EnvVersion = ef.Get("VERSION")
+	ka.Mode = strings.ToLower(ef.Get("V2_MODE"))
+	ka.IncludeDebug = ef.Bool("V2_KERNEL_INCLUDE_DEBUG")
+	switch strings.ToLower(ef.Get("BUILDER")) {
+	case "v2", "2":
+		ka.BuilderVersion = 2
+	}
+	reg := ef.Get("REGISTRY")
+	if reg == "" {
+		reg = "ghcr.io"
+	}
+	ns := ef.Get("NAMESPACE")
+	if ns == "" {
+		ns = "ctrsploit"
+	}
+	if ka.EnvImage != "" && ka.EnvVersion != "" {
+		ka.Image = fmt.Sprintf("%s/%s/%s:%s", strings.TrimRight(reg, "/"), strings.Trim(ns, "/"), ka.EnvImage, ka.EnvVersion)
+	}
+	return ka, nil
 }
 
 // Inspect builds the index entry for a single environment directory.

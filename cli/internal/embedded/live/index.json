@@ -1,5 +1,5 @@
 {
-  "commit": "d479f3b3d00112cd97285a4de088bb351215e684",
+  "commit": "43d0b136cc4b79a01b266164ba3e0745ddc5bdc8",
   "envs": [
     {
       "path": "bubblewrap/v0.13.1",
@@ -3646,13 +3646,13 @@
       "path": "dqd/v2-builder",
       "has_compose": false,
       "env_image": "dqd-builder",
-      "env_version": "v2.1.0",
+      "env_version": "v2.1.1",
       "ssh_user": "root",
       "ssh_password": "root",
       "project": "v2-builder",
       "skip_ssh_config": true,
       "builder_version": 2,
-      "compose_hash": "sha256:423800164db4e47dc955e28829a9041173e5927313b5913b259e6474234cebf0"
+      "compose_hash": "sha256:764f93809f987dc5bb1f3bdbfb897ce344b2322d87c12d4e40059097c5f557ad"
     },
     {
       "path": "dqd/v2",
@@ -3803,30 +3803,6 @@
         "vm"
       ],
       "compose_hash": "sha256:aa2955b7e85b2c009366716786a1df1b37f30806636ef028a6c134dccb89886b"
-    },
-    {
-      "path": "kernel/ubuntu-24.04/6.8.0-142",
-      "has_compose": false,
-      "env_image": "kernel-ubuntu-24.04-6.8.0-142",
-      "env_version": "v0.1.0",
-      "ssh_user": "root",
-      "ssh_password": "root",
-      "project": "680-142",
-      "skip_ssh_config": true,
-      "builder_version": 2,
-      "compose_hash": "sha256:1376987ecd652b652db03fa8bcb7ee7f1799693985f86847f60914989dbdafcb"
-    },
-    {
-      "path": "kernel/ubuntu-24.04/6.8.0-146",
-      "has_compose": false,
-      "env_image": "kernel-ubuntu-24.04-6.8.0-146",
-      "env_version": "v0.1.0",
-      "ssh_user": "root",
-      "ssh_password": "root",
-      "project": "680-146",
-      "skip_ssh_config": true,
-      "builder_version": 2,
-      "compose_hash": "sha256:6b84e1c1400f00831909cf30d24fb7ff924c096b04e21238be716df9ecca9833"
     },
     {
       "path": "kubernetes/v1.18.2/containerd/v1.3.3/base",
@@ -10423,6 +10399,24 @@
         "vm"
       ],
       "compose_hash": "sha256:0032a0f68194b47b28a85fe1e630f9a2c715e0557a89f59cd8711216b9538064"
+    }
+  ],
+  "kernels": [
+    {
+      "path": "kernel/ubuntu-24.04/6.8.0-142",
+      "name": "ubuntu-24.04/6.8.0-142",
+      "image": "ghcr.io/ctrsploit/kernel-ubuntu-24.04-6.8.0-142:v0.1.0",
+      "env_image": "kernel-ubuntu-24.04-6.8.0-142",
+      "env_version": "v0.1.0",
+      "builder_version": 2
+    },
+    {
+      "path": "kernel/ubuntu-24.04/6.8.0-146",
+      "name": "ubuntu-24.04/6.8.0-146",
+      "image": "ghcr.io/ctrsploit/kernel-ubuntu-24.04-6.8.0-146:v0.1.0",
+      "env_image": "kernel-ubuntu-24.04-6.8.0-146",
+      "env_version": "v0.1.0",
+      "builder_version": 2
     }
   ]
 }

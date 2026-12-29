@@ -124,6 +124,44 @@ func TestGenerateBuilderVersionV2AndDefaultV1(t *testing.T) {
 	}
 }
 
+func TestGenerateIsolatesKernelAssets(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"ubuntu/24.04/.env":                  standardEnv + "BUILDER=v2\n",
+		"ubuntu/24.04/docker-compose.yml":    standardCompose,
+		"kernel/ubuntu-24.04/6.8.0-142/.env": "VERSION=v0.1.0\nIMAGE=kernel-ubuntu-24.04-6.8.0-142\nSKIP_SSH_CONFIG=true\nBUILDER=v2\nV2_MODE=kernel\n",
+		"kernel/ubuntu-24.04/6.8.0-146/.env": "VERSION=v0.1.0\nIMAGE=kernel-ubuntu-24.04-6.8.0-146\nSKIP_SSH_CONFIG=true\nBUILDER=v2\nV2_MODE=kernel\nV2_KERNEL_INCLUDE_DEBUG=true\n",
+	})
+	ix, err := Generate(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ix.Envs) != 1 || ix.Envs[0].Path != "ubuntu/24.04" {
+		t.Fatalf("expected only VM env in Envs, got %+v", ix.Envs)
+	}
+	if len(ix.Kernels) != 2 {
+		t.Fatalf("expected 2 kernels, got %d (%+v)", len(ix.Kernels), ix.Kernels)
+	}
+	k := ix.Kernel("ubuntu-24.04/6.8.0-142")
+	if k == nil || k.Image != "ghcr.io/ctrsploit/kernel-ubuntu-24.04-6.8.0-142:v0.1.0" || k.Mode != "kernel" {
+		t.Fatalf("unexpected kernel lookup by short name: %+v", k)
+	}
+	kFull := ix.Kernel("kernel/ubuntu-24.04/6.8.0-146")
+	if kFull == nil || !kFull.IncludeDebug {
+		t.Fatalf("unexpected kernel lookup by full path: %+v", kFull)
+	}
+	raw, err := MarshalIndex(ix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParseIndex(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parsed.Kernels) != 2 || parsed.Kernel("ubuntu-24.04/6.8.0-142") == nil {
+		t.Fatalf("round-trip lost kernels: %+v", parsed.Kernels)
+	}
+}
+
 func TestGenerateClusterAndDeriveProject(t *testing.T) {
 	root := writeTree(t, map[string]string{
 		// aggregator: extends into master/worker

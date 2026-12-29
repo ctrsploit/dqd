@@ -19,6 +19,19 @@ Branch and commit scope:
 
 ## Workflow
 
+### Automated helper (`script/readme_verify.py`)
+
+For standard non-interactive placeholders (especially `### versions`), you can automate steps 1, 3, 4, and 6 once the environment is running:
+
+```bash
+python3 script/readme_verify.py --list <ENV>                     # inspect parsed commands
+python3 script/readme_verify.py --versions-only <ENV>            # preview unified diff for ### versions
+python3 script/readme_verify.py --versions-only --write <ENV>    # execute and update README.md in place
+python3 script/readme_verify.py --check <ENV>                    # verify zero remaining placeholders/noise
+```
+
+The script aborts without modifying `README.md` if any command exits non-zero. Keep manual handling for intentional error-reproduction blocks (such as `## Known Issue`) or interactive/multi-session exploit sections.
+
 ### 1. Parse targets
 
 Find all `<!-- VERIFY -->` placeholders and extract the command above each:
