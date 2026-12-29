@@ -1339,11 +1339,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     print(f"ERROR: {data['error']}", file=sys.stderr)
                 for err in data.get("errors", []):
                     print(f"ERROR: {err}", file=sys.stderr)
-                if data["ok"] and args.check_config_only and data.get("config"):
+                if args.check_config_only and data.get("config"):
                     cfg = data["config"]
-                    print(
-                        f"[OK] {cfg['env']} (builder={cfg['builder']}, parent={cfg['parent_env'] or '-'})"
-                    )
+                    if data["ok"]:
+                        print(
+                            f"[OK] {cfg['env']} (builder={cfg['builder']}, parent={cfg['parent_env'] or '-'})"
+                        )
+                    else:
+                        for issue in cfg.get("issues", []):
+                            print(f"ERROR: {issue}", file=sys.stderr)
             return 0 if data["ok"] else 1
 
         if args.command == "validate-bundle":

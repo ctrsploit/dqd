@@ -435,4 +435,13 @@ func TestKernelListCatalogAndEnvListIsolation(t *testing.T) {
 		!strings.Contains(stdout.String(), "ghcr.io/ctrsploit/kernel-ubuntu-24.04-6.8.0-142:v0.1.0") {
 		t.Fatalf("unexpected kernel list --catalog output:\n%s", stdout.String())
 	}
+
+	// `dqd kernel pull --remote <short-name>` with --no-update must surface the
+	// catalog fetch error directly instead of falling through to docker pull.
+	pullCmd := app.kernelPullCmd()
+	pullCmd.SetArgs([]string{"--remote", "ubuntu-24.04/6.8.0-142"})
+	err = pullCmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "--no-update") {
+		t.Fatalf("kernel pull --remote under --no-update: err=%v, want --no-update error", err)
+	}
 }

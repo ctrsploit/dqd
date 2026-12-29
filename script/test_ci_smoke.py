@@ -92,6 +92,7 @@ def create_v2_vm_env(
     version: str = "v0.1.0",
     extra_env: str = "",
     compose_content: str = "services:\n  vm:\n    image: test\n",
+    include_kvm_compose: bool = True,
     layer_blobs: list[bytes] | None = None,
     kver: str = "6.8.0-142-generic",
 ) -> Path:
@@ -103,6 +104,8 @@ def create_v2_vm_env(
     )
     if compose_content is not None:
         write_file(env_dir / "docker-compose.yml", compose_content)
+        if include_kvm_compose:
+            write_file(env_dir / "docker-compose.kvm.yml", "services:\n  vm:\n    devices:\n      - /dev/kvm:/dev/kvm\n")
 
     bundle = env_dir / ".v2-bundle"
     kdir = bundle / "kernel"
@@ -164,6 +167,14 @@ case "${{cmd}}" in
         exit 0
         ;;
     ssh)
+        if [[ "$#" -ne 2 ]]; then
+            echo "dqd ssh expected exactly 2 args (<env> <cmd>), got $# ($*)" >&2
+            exit 2
+        fi
+        if [[ "$2" == "sh -lc"* ]]; then
+            echo "dqd ssh should not wrap command in 'sh -lc': $2" >&2
+            exit 2
+        fi
         if [[ "{ssh_rc}" != "0" ]]; then
             echo "guest check failed: kernel module overlay missing" >&2
             exit {ssh_rc}
@@ -332,9 +343,31 @@ class TestCiSmoke(unittest.TestCase):
             log_text = dqd_log.read_text(encoding="utf-8")
             self.assertIn("up --kvm true docker/v29.4.1", log_text)
             self.assertIn("ready --timeout 30s --interval 1s docker/v29.4.1", log_text)
-            self.assertIn("ssh docker/v29.4.1 sh -lc", log_text)
+            self.assertIn("ssh docker/v29.4.1 set -e", log_text)
+            self.assertNotIn("ssh docker/v29.4.1 sh -lc", log_text)
             self.assertIn("down docker/v29.4.1", log_text)
             self.assertIn("PASSED", summary.read_text(encoding="utf-8"))
+
+            # Env without docker-compose.kvm.yml omits --kvm true on dqd up
+            create_v2_vm_env(
+                root,
+                "ubuntu/22.04-dbg",
+                image="ubuntu-22.04-dbg",
+                include_kvm_compose=False,
+            )
+            dqd_log.unlink()
+            no_kvm_yml = self._run_smoke(
+                root,
+                ["ubuntu/22.04-dbg"],
+                {
+                    "CI_SMOKE_KVM_DEVICE": str(fake_kvm),
+                    "CI_SMOKE_DQD_BIN": str(mock_dqd),
+                },
+            )
+            self.assertEqual(no_kvm_yml.returncode, 0, no_kvm_yml.stderr + no_kvm_yml.stdout)
+            no_kvm_log = dqd_log.read_text(encoding="utf-8")
+            self.assertIn("up ubuntu/22.04-dbg", no_kvm_log)
+            self.assertNotIn("up --kvm true ubuntu/22.04-dbg", no_kvm_log)
 
             # Fault sample: ready_probes fails -> blocks push, dumps serial logs, cleans up VM
             dqd_log.unlink()
@@ -417,6 +450,33 @@ class TestCiSmoke(unittest.TestCase):
             self.assertIn(f"logs --service master --tail 80 {cluster}", fail_log)
             self.assertIn(f"logs --service worker --tail 80 {cluster}", fail_log)
             self.assertIn(f"down {cluster}", fail_log)
+
+    def test_container_only_build_target_and_missing_parent_env_detection(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # Container-only BUILDER=v2 target (e.g. dqd/v2-builder) has no .v2-bundle and should pass.
+            write_file(
+                root / "dqd/v2-builder/.env",
+                "VERSION=v2.1.1\nIMAGE=dqd-builder\nCI_MAKE_TARGETS=ctr push-ctr\nBUILDER=v2\n",
+            )
+            proc = self._run_smoke(root, ["dqd/v2-builder"])
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+            self.assertIn("container-only CI_MAKE_TARGETS", proc.stdout)
+
+            # Derived v2 env whose Dockerfile FROMs a repo v2 base but omits V2_PARENT_ENV must fail static smoke.
+            create_v2_vm_env(root, "ubuntu/24.04", image="ubuntu-24.04", version="v0.5.0")
+            create_v2_vm_env(root, "runc/v1.6.1", image="runc-v1.6.1", version="v0.1.0")
+            write_file(
+                root / "runc/v1.6.1/Dockerfile",
+                "FROM ghcr.io/ctrsploit/ubuntu-24.04:ctr_v0.5.0\n",
+            )
+            bad = self._run_smoke(
+                root,
+                ["runc/v1.6.1"],
+                {"CI_SMOKE_KVM_DEVICE": str(root / "no-kvm")},
+            )
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("V2_PARENT_ENV", bad.stderr)
 
 
 if __name__ == "__main__":

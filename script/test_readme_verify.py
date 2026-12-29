@@ -186,6 +186,50 @@ class TestReadmeVerify(unittest.TestCase):
             self.assertIn("<container-id>", chk.stderr)
             self.assertIn("<!-- VERIFY -->", chk.stderr)
 
+    def test_dqd_runner_passes_single_command_arg(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            env_dir = root / "runc" / "v1.5.2"
+            env_dir.mkdir(parents=True)
+            (env_dir / "README.md").write_text(
+                "### versions\n\n```shell\nroot@runc:~# runc --version\n<!-- VERIFY -->\n```\n",
+                encoding="utf-8",
+            )
+            mock_dqd = root / "mock-dqd"
+            mock_dqd.write_text(
+                '#!/usr/bin/env bash\n'
+                'set -euo pipefail\n'
+                'if [ "$#" -ne 3 ] || [ "$1" != "ssh" ] || [ "$2" != "runc/v1.5.2" ]; then\n'
+                '    echo "unexpected args ($#): $*" >&2\n'
+                '    exit 2\n'
+                'fi\n'
+                'if [ "$3" != "runc --version" ]; then\n'
+                '    echo "unexpected cmd arg: $3" >&2\n'
+                '    exit 2\n'
+                'fi\n'
+                'echo "runc version 1.5.2"\n',
+                encoding="utf-8",
+            )
+            mock_dqd.chmod(0o755)
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT_PATH),
+                    "--repo",
+                    str(root),
+                    "--runner",
+                    "dqd",
+                    "--dqd-bin",
+                    str(mock_dqd),
+                    "runc/v1.5.2",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("+runc version 1.5.2", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

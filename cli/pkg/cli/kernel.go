@@ -481,7 +481,15 @@ func (a *App) kernelPullCmd() *cobra.Command {
 			raw := strings.TrimSpace(args[0])
 			ref := raw
 			if !strings.Contains(raw, ":") {
-				if cat, err := a.resolveCatalog(useRemote); err == nil && cat != nil && cat.Index != nil {
+				cat, err := a.resolveCatalog(useRemote)
+				if err != nil {
+					if useRemote {
+						return err
+					}
+				} else if cat != nil && cat.Index != nil {
+					if cat.StaleNote != "" {
+						a.eprintf("%s", cat.StaleNote)
+					}
 					if ka := cat.Index.Kernel(raw); ka != nil && ka.Image != "" {
 						ref = ka.Image
 					}

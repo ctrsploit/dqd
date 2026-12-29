@@ -173,7 +173,7 @@ run_vm_dqd_phase() {
         make ci ENV="${WORKER}" CI_MAKE_TARGETS="clean vm dqd"
 
         log "running pre-push cluster smoke validation for ${CLUSTER_DIR}"
-        bash "${SCRIPT_DIR}/ci_smoke.sh" --cluster "${CLUSTER_DIR}"
+        REPO_ROOT="${PWD}" bash "${SCRIPT_DIR}/ci_smoke.sh" --cluster "${CLUSTER_DIR}"
 
         log "pushing verified v2 cluster images (${MASTER}, ${WORKER})"
         make ci ENV="${MASTER}" CI_MAKE_TARGETS="push"

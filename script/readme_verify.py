@@ -190,8 +190,9 @@ def resolve_runner(
 
     if chosen_dqd:
         def run_dqd(cmd: str) -> subprocess.CompletedProcess:
+            # dqd ssh joins args[1:] and passes the command string directly to guest /bin/sh -c.
             return subprocess.run(
-                [chosen_dqd, "ssh", env_rel, "sh", "-lc", cmd],
+                [chosen_dqd, "ssh", env_rel, cmd],
                 cwd=str(repo_root),
                 capture_output=True,
                 text=True,

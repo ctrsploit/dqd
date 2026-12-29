@@ -221,25 +221,39 @@ resolve_dqd_bin() {
     printf '%s' "${REPO_ROOT}/bin/dqd"
 }
 
+run_dqd() {
+    local dqd_bin="$1"
+    shift
+    (cd "${REPO_ROOT}" && "${dqd_bin}" "$@")
+}
+
 run_static_checks_single() {
     local rel="$1"
     local abs="${REPO_ROOT}/${rel}"
-    local builder v2_mode parent_env shared_data_env kernel_env
+    local builder v2_mode parent_env shared_data_env kernel_env ci_make_targets
     builder="$(read_env_key "${abs}/.env" BUILDER)"
     v2_mode="$(read_env_key "${abs}/.env" V2_MODE)"
     parent_env="$(read_env_key "${abs}/.env" V2_PARENT_ENV)"
     shared_data_env="$(read_env_key "${abs}/.env" V2_SHARED_DATA_ENV)"
     kernel_env="$(read_env_key "${abs}/.env" V2_KERNEL_ENV)"
+    ci_make_targets="$(read_env_key "${abs}/.env" CI_MAKE_TARGETS)"
+
+    if [[ -n "${ci_make_targets}" ]] && ! grep -qE '(^|[[:space:]])(vm|dqd|all)([[:space:]]|$)' <<<"${ci_make_targets}"; then
+        log "container-only CI_MAKE_TARGETS (${ci_make_targets}) for ${rel}; skipping VM bundle validation"
+        return 0
+    fi
 
     if [[ "${builder}" == "v2" ]]; then
         log "validating v2 bundle, SHA256s, and OCI layout for ${rel} (mode=${v2_mode:-vm})"
         python3 "${SCRIPT_DIR}/v2_audit.py" --repo "${REPO_ROOT}" validate-bundle --env "${rel}"
 
-        if [[ "${CI_SMOKE_SKIP_REUSE}" != "1" && -n "${parent_env}" ]]; then
-            log "checking V2_PARENT_ENV configuration for ${rel} -> ${parent_env}"
+        if [[ "${CI_SMOKE_SKIP_REUSE}" != "1" && "${v2_mode}" != "kernel" ]]; then
+            log "checking V2_PARENT_ENV configuration for ${rel}"
             python3 "${SCRIPT_DIR}/v2_audit.py" --repo "${REPO_ROOT}" check-reuse \
                 --env "${rel}" --check-config-only
+        fi
 
+        if [[ "${CI_SMOKE_SKIP_REUSE}" != "1" && -n "${parent_env}" ]]; then
             local parent_oci="${REPO_ROOT}/${parent_env}/.v2-oci"
             local target_oci="${abs}/.v2-oci"
             if [[ -f "${parent_oci}/index.json" && -f "${target_oci}/index.json" ]]; then
@@ -307,7 +321,7 @@ dump_serial_logs_single() {
     local dqd_bin="$1"
     local rel="$2"
     warn "--- serial / container logs tail (${rel}) ---"
-    "${dqd_bin}" logs --tail "${CI_SMOKE_LOG_TAIL}" "${rel}" >&2 || true
+    run_dqd "${dqd_bin}" logs --tail "${CI_SMOKE_LOG_TAIL}" "${rel}" >&2 || true
     warn "--- end logs (${rel}) ---"
 }
 
@@ -317,7 +331,7 @@ dump_serial_logs_cluster() {
     local svc
     for svc in master worker; do
         warn "--- serial / container logs tail (${rel}/${svc}) ---"
-        "${dqd_bin}" logs --service "${svc}" --tail "${CI_SMOKE_LOG_TAIL}" "${rel}" >&2 || true
+        run_dqd "${dqd_bin}" logs --service "${svc}" --tail "${CI_SMOKE_LOG_TAIL}" "${rel}" >&2 || true
         warn "--- end logs (${rel}/${svc}) ---"
     done
 }
@@ -327,11 +341,13 @@ run_guest_health_single() {
     local rel="$2"
     local env_class="$3"
     local expected_kver="$4"
+    local guest_path='export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"'
     local check_script=""
 
     case "${env_class}" in
         os-base)
             check_script="set -e
+${guest_path}
 kver=\$(uname -r)
 echo \"guest_uname=\${kver}\"
 if [ -n '${expected_kver}' ] && [ \"\${kver}\" != '${expected_kver}' ]; then
@@ -354,6 +370,7 @@ grep -qw overlay /proc/filesystems || modprobe overlay
                 crun/*)       rt_cmd="crun --version >/dev/null" ;;
             esac
             check_script="set -e
+${guest_path}
 kver=\$(uname -r)
 echo \"guest_uname=\${kver}\"
 if [ -n '${expected_kver}' ] && [ \"\${kver}\" != '${expected_kver}' ]; then
@@ -363,7 +380,7 @@ fi
 grep -qw overlay /proc/filesystems || modprobe overlay
 for d in /var/lib/docker /var/lib/containerd /var/lib/containers; do
     if [ -d \"\${d}\" ]; then
-        fstype=\$(df -T \"\${d}\" | awk 'NR==2 {print \$2}')
+        fstype=\$(findmnt -n -o FSTYPE -T \"\${d}\" 2>/dev/null || df -T \"\${d}\" | awk 'NR==2 {print \$2}')
         echo \"data_mount \${d}=\${fstype}\"
         if [ \"\${fstype}\" != 'ext4' ] && [ \"\${fstype}\" != 'xfs' ]; then
             echo \"unexpected filesystem on \${d}: \${fstype} (expected real ext4/xfs)\" >&2
@@ -376,6 +393,7 @@ ${rt_cmd}
             ;;
         kubernetes)
             check_script="set -e
+${guest_path}
 kver=\$(uname -r)
 echo \"guest_uname=\${kver}\"
 nodes=\$(kubectl get nodes --no-headers)
@@ -393,7 +411,8 @@ fi
             ;;
     esac
 
-    "${dqd_bin}" ssh "${rel}" sh -lc "${check_script}"
+    # dqd ssh joins extra args and passes them directly to guest /bin/sh -c (or remote SSH shell).
+    run_dqd "${dqd_bin}" ssh "${rel}" "${check_script}"
 }
 
 run_kvm_smoke_single() {
@@ -415,21 +434,27 @@ run_kvm_smoke_single() {
     fi
     expected_kver="$(expected_kernel_version "${abs}")"
 
+    local up_args=(up)
+    if [[ -f "${abs}/docker-compose.kvm.yml" ]]; then
+        up_args+=(--kvm true)
+    fi
+    up_args+=("${rel}")
+
     start_ts="${SECONDS}"
     cleanup_single() {
-        "${dqd_bin}" down "${rel}" >/dev/null 2>&1 || true
+        run_dqd "${dqd_bin}" down "${rel}" >/dev/null 2>&1 || true
     }
     trap cleanup_single EXIT
 
     log "starting ${rel} with KVM (class=${env_class}, timeout=${timeout}s)"
-    if ! "${dqd_bin}" up --kvm true "${rel}"; then
+    if ! run_dqd "${dqd_bin}" "${up_args[@]}"; then
         dump_serial_logs_single "${dqd_bin}" "${rel}"
         append_summary "FAILED" "kvm" "dqd up failed"
         exit 1
     fi
 
     log "waiting for ${rel} readiness (timeout=${timeout}s)"
-    if ! "${dqd_bin}" ready --timeout "${timeout}s" --interval 1s "${rel}"; then
+    if ! run_dqd "${dqd_bin}" ready --timeout "${timeout}s" --interval 1s "${rel}"; then
         warn "${rel} failed readiness check within ${timeout}s"
         dump_serial_logs_single "${dqd_bin}" "${rel}"
         append_summary "FAILED" "kvm" "ready check timed out or failed (${timeout}s)"
@@ -453,6 +478,7 @@ run_kvm_smoke_single() {
 
 run_kvm_smoke_cluster() {
     local rel="$1"
+    local abs="${REPO_ROOT}/${rel}"
     local dqd_bin timeout start_ts deadline elapsed nodes_out ready_count not_ready
 
     dqd_bin="$(resolve_dqd_bin)"
@@ -460,20 +486,26 @@ run_kvm_smoke_cluster() {
     start_ts="${SECONDS}"
     deadline=$((start_ts + timeout))
 
+    local up_args=(up)
+    if [[ -f "${abs}/docker-compose.kvm.yml" ]]; then
+        up_args+=(--kvm true)
+    fi
+    up_args+=("${rel}")
+
     cleanup_cluster() {
-        "${dqd_bin}" down "${rel}" >/dev/null 2>&1 || true
+        run_dqd "${dqd_bin}" down "${rel}" >/dev/null 2>&1 || true
     }
     trap cleanup_cluster EXIT
 
     log "starting cluster ${rel} (master + worker) with KVM (timeout=${timeout}s)"
-    if ! "${dqd_bin}" up --kvm true "${rel}"; then
+    if ! run_dqd "${dqd_bin}" "${up_args[@]}"; then
         dump_serial_logs_cluster "${dqd_bin}" "${rel}"
         append_summary "FAILED" "kvm" "cluster dqd up failed"
         exit 1
     fi
 
     log "waiting for cluster ${rel} readiness (timeout=${timeout}s)"
-    if ! "${dqd_bin}" ready --timeout "${timeout}s" --interval 3s "${rel}"; then
+    if ! run_dqd "${dqd_bin}" ready --timeout "${timeout}s" --interval 3s "${rel}"; then
         warn "cluster ${rel} failed readiness check within ${timeout}s"
         dump_serial_logs_cluster "${dqd_bin}" "${rel}"
         append_summary "FAILED" "kvm" "cluster ready timed out (${timeout}s)"
@@ -482,7 +514,7 @@ run_kvm_smoke_cluster() {
 
     log "checking multi-node kubectl Ready state on ${rel}/master"
     while true; do
-        nodes_out="$("${dqd_bin}" ssh "${rel}/master" sh -lc 'kubectl get nodes --no-headers 2>/dev/null' || true)"
+        nodes_out="$(run_dqd "${dqd_bin}" ssh "${rel}/master" 'export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"; kubectl get nodes --no-headers 2>/dev/null' || true)"
         ready_count="$(printf '%s\n' "${nodes_out}" | awk '$2 == "Ready" {c++} END {print c+0}')"
         not_ready="$(printf '%s\n' "${nodes_out}" | awk 'NF > 0 && $2 != "Ready" {c++} END {print c+0}')"
         if [[ "${ready_count}" -ge 2 && "${not_ready}" -eq 0 ]]; then
