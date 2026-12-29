@@ -18,7 +18,7 @@ func (a *App) envCompletion(cmd *cobra.Command, args []string, toComplete string
 	if len(args) != 0 {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	ix := a.Identity.Index
+	ix, _, _ := a.offlineIndex()
 	if ix == nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
@@ -39,7 +39,7 @@ func (a *App) envOrComponentCompletion(cmd *cobra.Command, args []string, toComp
 	if len(args) != 0 {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	ix := a.Identity.Index
+	ix, _, _ := a.offlineIndex()
 	if ix == nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
@@ -75,8 +75,8 @@ func (a *App) snapshotArgsCompletion(cmd *cobra.Command, args []string, toComple
 	}
 	envArg := cleanEnvArg(args[0])
 	project := ""
-	if a.Identity.Index != nil {
-		if e := a.Identity.Index.Env(envArg); e != nil {
+	if ix, _, _ := a.offlineIndex(); ix != nil {
+		if e := ix.Env(envArg); e != nil {
 			project = e.Project
 		}
 	}
@@ -170,7 +170,7 @@ func (a *App) scpCompletion(cmd *cobra.Command, args []string, toComplete string
 	if len(args) == 1 && strings.Contains(args[0], ":") {
 		return nil, cobra.ShellCompDirectiveDefault
 	}
-	ix := a.Identity.Index
+	ix, _, _ := a.offlineIndex()
 	if ix == nil {
 		return nil, cobra.ShellCompDirectiveDefault
 	}

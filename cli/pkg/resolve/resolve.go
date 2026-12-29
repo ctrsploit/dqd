@@ -54,8 +54,13 @@ type RemoteDecider interface {
 
 // Options configure a Resolver.
 type Options struct {
-	Index *catalog.Index
-	Tree  *catalog.Tree
+	CLIName string // brand name for error messages (default "dqd")
+	Index   *catalog.Index
+	Tree    *catalog.Tree
+	// RemoteIndex is an optional cached remote catalog used for metadata
+	// lookup (e.g. SSH credentials on Channel 2 and clearer not-found errors)
+	// without interfering with Channel 3 embedded materialization.
+	RemoteIndex *catalog.Index
 	// Remote is optional; when nil, channels 2 and 4 degrade to
 	// "not available" (pure offline self-contained mode).
 	Remote RemoteDecider
@@ -107,7 +112,14 @@ func (r *Resolver) Resolve(arg string) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		restoreCreds(env, r.opts.Index.Env(id))
+		var meta *catalog.Env
+		if r.opts.RemoteIndex != nil {
+			meta = r.opts.RemoteIndex.Env(id)
+		}
+		if meta == nil && r.opts.Index != nil {
+			meta = r.opts.Index.Env(id)
+		}
+		restoreCreds(env, meta)
 		return &Result{Env: env, Dir: dir, Source: SourceRemoteCache}, nil
 	}
 
@@ -140,7 +152,7 @@ func (r *Resolver) Resolve(arg string) (*Result, error) {
 		}
 	}
 
-	return nil, notFoundError(r.opts.Index, arg)
+	return nil, notFoundError(r.opts, arg)
 }
 
 // materialize extracts the env (plus its includes, so cluster
@@ -223,26 +235,47 @@ func normalizeID(arg string) string {
 }
 
 // notFoundError suggests close matches, like a package manager would.
-func notFoundError(ix *catalog.Index, arg string) error {
-	if ix == nil || len(ix.Envs) == 0 {
+func notFoundError(opts Options, arg string) error {
+	cliName := opts.CLIName
+	if cliName == "" {
+		cliName = "dqd"
+	}
+	ix, remoteIx := opts.Index, opts.RemoteIndex
+	prefix := normalizeID(arg)
+	if remoteIx != nil {
+		if re := remoteIx.Env(prefix); re != nil {
+			if !re.HasCompose {
+				return fmt.Errorf("environment %s has no docker-compose.yml (build-only)", re.Path)
+			}
+			return fmt.Errorf("environment %q is in the cached remote catalog, but its config is not embedded or downloaded locally; retry online without --no-update (or upgrade %s)", arg, cliName)
+		}
+	}
+	if (ix == nil || len(ix.Envs) == 0) && (remoteIx == nil || len(remoteIx.Envs) == 0) {
 		return fmt.Errorf("unknown environment %q and no config snapshot is embedded in this build (build with `make cli`)", arg)
 	}
+	seen := map[string]bool{}
 	var candidates []string
-	prefix := normalizeID(arg)
-	for _, e := range ix.Envs {
-		if strings.HasPrefix(e.Path, prefix) {
-			candidates = append(candidates, e.Path)
-			continue
+	collect := func(src *catalog.Index) {
+		if src == nil {
+			return
 		}
-		if levenshtein(e.Path, prefix) <= 2 {
-			candidates = append(candidates, e.Path)
+		for _, e := range src.Envs {
+			if seen[e.Path] {
+				continue
+			}
+			if strings.HasPrefix(e.Path, prefix) || levenshtein(e.Path, prefix) <= 2 {
+				seen[e.Path] = true
+				candidates = append(candidates, e.Path)
+			}
 		}
 	}
+	collect(remoteIx)
+	collect(ix)
 	if len(candidates) > 8 {
 		candidates = candidates[:8]
 	}
 	if len(candidates) == 0 {
-		return fmt.Errorf("unknown environment %q (try `dqd list`)", arg)
+		return fmt.Errorf("unknown environment %q (try `%s list`)", arg, cliName)
 	}
 	return fmt.Errorf("unknown environment %q; did you mean one of:\n  %s", arg, strings.Join(candidates, "\n  "))
 }

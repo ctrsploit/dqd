@@ -52,14 +52,15 @@ type Identity struct {
 
 // App carries the shared state of one CLI invocation.
 type App struct {
-	Identity Identity
-	Stdout   io.Writer
-	Stderr   io.Writer
-	Stdin    *os.File
-	Resolver *resolve.Resolver
-	Remote   remote.Config
-	Prefs    prefs.Prefs
-	Tree     *catalog.Tree
+	Identity     Identity
+	Stdout       io.Writer
+	Stderr       io.Writer
+	Stdin        *os.File
+	Resolver     *resolve.Resolver
+	Remote       remote.Config
+	Prefs        prefs.Prefs
+	Tree         *catalog.Tree
+	noUpdateFlag bool
 }
 
 // NewApp assembles the app from the identity's embedded snapshot,
@@ -76,9 +77,11 @@ func NewApp(id Identity) (*App, error) {
 		Tree:     id.Tree,
 	}
 	resolver, err := resolve.New(resolve.Options{
-		Index:  id.Index,
-		Tree:   app.Tree,
-		Remote: &updateDecider{app: app},
+		CLIName:     id.Name,
+		Index:       id.Index,
+		Tree:        app.Tree,
+		RemoteIndex: app.cachedRemoteIndex(),
+		Remote:      &updateDecider{app: app},
 	})
 	if err != nil {
 		return nil, err
@@ -117,11 +120,10 @@ func NewRootCmd(app *App) *cobra.Command {
 		"never contact the remote repository this run")
 
 	// Flags are only parsed during Execute; apply --no-update from a
-	// PersistentPreRun hook so every subcommand sees it in time.
+	// PersistentPreRun hook without clobbering persisted user preferences
+	// (such as `update = "embedded"`).
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-		if noUpdate {
-			app.Prefs.Update = prefs.UpdateOff
-		}
+		app.noUpdateFlag = noUpdate
 		return nil
 	}
 

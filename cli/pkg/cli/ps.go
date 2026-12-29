@@ -48,7 +48,7 @@ func (a *App) psCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ix := a.Identity.Index
+			ix := a.psIndex()
 			if ix == nil {
 				return fmt.Errorf("no embedded snapshot in this build (run `make cli`)")
 			}

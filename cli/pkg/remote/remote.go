@@ -50,37 +50,94 @@ func (c Config) client() *http.Client {
 	return &http.Client{Timeout: 5 * time.Second}
 }
 
+// WithTimeout returns a copy of c using a default HTTP client with timeout d
+// when no custom Client is set.
+func (c Config) WithTimeout(d time.Duration) Config {
+	if c.Client != nil {
+		return c
+	}
+	cp := c
+	cp.Client = &http.Client{Timeout: d}
+	return cp
+}
+
 func (c Config) url(path string) string {
 	return strings.TrimRight(c.Base, "/") + "/" + strings.TrimPrefix(path, "/")
 }
 
-func (c Config) get(path string) ([]byte, int, error) {
+func (c Config) getWithHeaders(path string, headers map[string]string) ([]byte, int, http.Header, error) {
 	req, err := http.NewRequest(http.MethodGet, c.url(path), nil)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
+	for k, v := range headers {
+		if v != "" {
+			req.Header.Set(k, v)
+		}
+	}
 	resp, err := c.client().Do(req)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	return data, resp.StatusCode, err
+	return data, resp.StatusCode, resp.Header, err
 }
 
-// FetchIndex downloads catalog.json at the configured ref.
-func FetchIndex(cfg Config) (*catalog.Index, error) {
-	data, status, err := cfg.get(cfg.Ref + "/catalog.json")
+func (c Config) get(path string) ([]byte, int, error) {
+	data, status, _, err := c.getWithHeaders(path, nil)
+	return data, status, err
+}
+
+// FetchIndexResult holds the outcome of a conditional catalog fetch.
+type FetchIndexResult struct {
+	Index       *catalog.Index
+	ETag        string
+	NotModified bool
+}
+
+// FetchIndexConditional downloads catalog.json at the configured ref, sending
+// If-None-Match when etag is non-empty. A 304 response sets NotModified=true
+// with a nil Index.
+func FetchIndexConditional(cfg Config, etag string) (*FetchIndexResult, error) {
+	var headers map[string]string
+	if etag != "" {
+		headers = map[string]string{"If-None-Match": etag}
+	}
+	data, status, respHdr, err := cfg.getWithHeaders(cfg.Ref+"/catalog.json", headers)
 	if err != nil {
 		return nil, fmt.Errorf("fetch remote catalog: %w", err)
+	}
+	respETag := ""
+	if respHdr != nil {
+		respETag = strings.TrimSpace(respHdr.Get("ETag"))
+	}
+	if status == http.StatusNotModified {
+		if respETag == "" {
+			respETag = etag
+		}
+		return &FetchIndexResult{ETag: respETag, NotModified: true}, nil
 	}
 	if status != http.StatusOK {
 		return nil, fmt.Errorf("fetch remote catalog: HTTP %d", status)
 	}
-	return catalog.ParseIndex(data)
+	ix, err := catalog.ParseIndex(data)
+	if err != nil {
+		return nil, err
+	}
+	return &FetchIndexResult{Index: ix, ETag: respETag}, nil
+}
+
+// FetchIndex downloads catalog.json at the configured ref.
+func FetchIndex(cfg Config) (*catalog.Index, error) {
+	res, err := FetchIndexConditional(cfg, "")
+	if err != nil {
+		return nil, err
+	}
+	return res.Index, nil
 }
 
 // Diff summarizes how the remote index differs from a local one.

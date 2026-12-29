@@ -52,7 +52,7 @@ func (d *updateDecider) Decide(e *catalog.Env) (string, *catalog.Env) {
 		embeddedCommit = ix.Commit
 	}
 	d.app.printf("remote config differs for %s (embedded %s, remote %s)\n",
-		e.Path, shortCommit(embeddedCommit), shortCommit(rix.Commit))
+		e.Path, shortCommit(embeddedCommit), remoteIndexLabel(rix))
 	d.app.printf("[r] use remote this time  [e] keep embedded  [R] always remote  [E] always embedded: ")
 	answer := readAnswer(d.app.Stdin)
 	d.app.printf("\n")
@@ -72,7 +72,7 @@ func (d *updateDecider) Decide(e *catalog.Env) (string, *catalog.Env) {
 
 // MissingEnv is called when nothing local/cached/embedded matches.
 func (d *updateDecider) MissingEnv(p string) (string, *catalog.Env) {
-	if d.app.Prefs.Update == prefs.UpdateOff || d.app.Prefs.Update == prefs.UpdateEmbedded {
+	if d.app.updatesDisabled() || d.app.Prefs.Update == prefs.UpdateEmbedded {
 		return "", nil
 	}
 	rix := d.index()
@@ -87,22 +87,23 @@ func (d *updateDecider) MissingEnv(p string) (string, *catalog.Env) {
 	return d.fetch(re)
 }
 
-// index lazily fetches the remote catalog once; nil on any failure
-// (offline, policy off) — the embedded snapshot is the fallback.
+// index lazily fetches the remote catalog once (revalidating with ETag and
+// updating the local catalog cache); nil on any failure (offline, policy off)
+// so the embedded snapshot remains the fallback.
 func (d *updateDecider) index() *catalog.Index {
 	if d.fetched {
 		return d.remoteIndex
 	}
 	d.fetched = true
-	if d.app.Prefs.Update == prefs.UpdateOff {
+	if d.app.updatesDisabled() {
 		return nil
 	}
-	ix, err := remote.FetchIndex(d.app.Remote)
+	out, err := d.app.fetchAndCacheRemoteCatalog(d.app.Remote, true)
 	if err != nil {
 		return nil
 	}
-	d.remoteIndex = ix
-	return ix
+	d.remoteIndex = out.Index
+	return out.Index
 }
 
 // fetch downloads the env's files into the remote cache and returns
@@ -122,7 +123,7 @@ func (d *updateDecider) fetch(re *catalog.Env) (string, *catalog.Env) {
 
 func (d *updateDecider) noticeStale(rix *catalog.Index, path string) {
 	d.app.eprintf("%s: remote config for %s differs from this binary's snapshot (remote %s); run `%s update` to switch\n",
-		d.app.Identity.Name, path, shortCommit(rix.Commit), d.app.Identity.Name)
+		d.app.Identity.Name, path, remoteIndexLabel(rix), d.app.Identity.Name)
 }
 
 func (d *updateDecider) savePolicy(p string) {
