@@ -6,7 +6,7 @@ ARG VERSION_CONTAINERD=2.1.0
 # https://github.com/containerd/containerd/blob/v2.1.0/script/setup/runc-version
 ARG VERSION_RUNC=1.3.0
 ARG IMAGE_RUNC=ghcr.io/ctrsploit/runc-v${VERSION_RUNC}
-ARG VERSION_IMAGE=0.2.0
+ARG VERSION_IMAGE=0.3.0
 
 # ================================
 # Internal Variables
@@ -28,4 +28,6 @@ RUN tar Cxzvf /usr/local /tmp/containerd.tar.gz \
     && rm /tmp/containerd.tar.gz
 # config systemd
 ADD ${URL_ARTIFACT_SYSTEMD} /usr/local/lib/systemd/system/containerd.service
-RUN echo "${HOSTNAME}" > /etc/hostname
+RUN mkdir -p /etc/systemd/system/multi-user.target.wants \
+    && ln -sf /usr/local/lib/systemd/system/containerd.service /etc/systemd/system/multi-user.target.wants/containerd.service \
+    && echo "${HOSTNAME}" > /etc/hostname

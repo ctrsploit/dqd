@@ -2,8 +2,10 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/containerd-v2.4.1:latest | points to `v0.1.0` |
+| dqd | ghcr.io/ctrsploit/containerd-v2.4.1:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/containerd-v2.4.1:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=runc/v1.5.1`) |
 | dqd | ghcr.io/ctrsploit/containerd-v2.4.1:v0.1.0 | - |
+| ctr | ghcr.io/ctrsploit/containerd-v2.4.1:ctr_v0.2.0 | v2-ready rootfs (`runc-v1.5.1:ctr_v0.2.0`) |
 | ctr | ghcr.io/ctrsploit/containerd-v2.4.1:ctr_v0.1.0 | - |
 
 ## usage
@@ -102,30 +104,13 @@ For more examples and ideas, visit:
 
 ```shell
 root@containerd-2-4-1:~# containerd --version
-containerd github.com/containerd/containerd/v2 v2.4.1 f2551031d7276a770f65f98c9b52e57e7dad07e8
+<!-- VERIFY -->
 root@containerd-2-4-1:~# runc --version
-runc version 1.5.1
-commit: v1.5.1-0-g8f2685a47
-spec: 1.3.0
-go: go1.25.12
-libseccomp: 2.6.0
-libpathrs: 0.2.5
+<!-- VERIFY -->
 root@containerd-2-4-1:~# cat /etc/os-release
-PRETTY_NAME="Ubuntu 24.04.4 LTS"
-NAME="Ubuntu"
-VERSION_ID="24.04"
-VERSION="24.04.4 LTS (Noble Numbat)"
-VERSION_CODENAME=noble
-ID=ubuntu
-ID_LIKE=debian
-HOME_URL="https://www.ubuntu.com/"
-SUPPORT_URL="https://help.ubuntu.com/"
-BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
-PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
-UBUNTU_CODENAME=noble
-LOGO=ubuntu-logo
+<!-- VERIFY -->
 root@containerd-2-4-1:~# uname -a
-Linux containerd-2-4-1 6.8.0-146-generic #146-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 3 16:12:30 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+<!-- VERIFY -->
 ```
 
 ## build
@@ -137,5 +122,5 @@ make all ENV=containerd/v2.4.1
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/containerd-v2.4.1:ctr_v0.1.0
+FROM ghcr.io/ctrsploit/containerd-v2.4.1:ctr_v0.2.0
 ```

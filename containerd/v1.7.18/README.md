@@ -2,10 +2,12 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/containerd-v1.7.18:latest | points to `v0.1.0` |
+| dqd | ghcr.io/ctrsploit/containerd-v1.7.18:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/containerd-v1.7.18:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=runc/v1.1.12`) |
 | dqd | ghcr.io/ctrsploit/containerd-v1.7.18:v0.1.0 | migrate from docker_archive |
 | dqd | ssst0n3/docker_archive:containerd-v1.7.18_v0.2.0 | bump the base image |
 | dqd | ssst0n3/docker_archive:containerd-v1.7.18_v0.1.0 | - |
+| ctr | ghcr.io/ctrsploit/containerd-v1.7.18:ctr_v0.2.0 | v2-ready rootfs (`runc-v1.1.12:ctr_v0.2.0`) |
 | ctr | ghcr.io/ctrsploit/containerd-v1.7.18:ctr_v0.1.0 | - |
 | ctr | ssst0n3/docker_archive:ctr_containerd-v1.7.18_v0.2.0 | bump the base image |
 | ctr | ssst0n3/docker_archive:ctr_containerd-v1.7.18_v0.1.0 | - |
@@ -43,28 +45,13 @@ Hello from Docker!
 
 ```shell
 root@containerd-1-7-18:~# containerd --version
-containerd github.com/containerd/containerd v1.7.18 ae71819c4f5e67bb4d5ae76a6b735f29cc25774e
+<!-- VERIFY -->
 root@containerd-1-7-18:~# runc --version
-runc version 1.1.12
-commit: v1.1.12-0-g51d5e946
-spec: 1.0.2-dev
-go: go1.20.13
-libseccomp: 2.5.4
+<!-- VERIFY -->
 root@containerd-1-7-18:~# cat /etc/os-release
-PRETTY_NAME="Ubuntu 22.04.5 LTS"
-NAME="Ubuntu"
-VERSION_ID="22.04"
-VERSION="22.04.5 LTS (Jammy Jellyfish)"
-VERSION_CODENAME=jammy
-ID=ubuntu
-ID_LIKE=debian
-HOME_URL="https://www.ubuntu.com/"
-SUPPORT_URL="https://help.ubuntu.com/"
-BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
-PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
-UBUNTU_CODENAME=jammy
+<!-- VERIFY -->
 root@containerd-1-7-18:~# uname -a
-Linux containerd-1-7-18 5.15.0-179-generic #189-Ubuntu SMP Tue May 5 18:20:56 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+<!-- VERIFY -->
 ```
 
 ## build
@@ -76,5 +63,5 @@ make all ENV=containerd/v1.7.18
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/containerd-v1.7.18:ctr_v0.1.0
+FROM ghcr.io/ctrsploit/containerd-v1.7.18:ctr_v0.2.0
 ```

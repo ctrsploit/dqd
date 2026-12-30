@@ -2,9 +2,11 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/containerd-v2.1.3:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/containerd-v2.1.3:latest | points to `v0.3.0` |
+| dqd | ghcr.io/ctrsploit/containerd-v2.1.3:v0.3.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=runc/v1.3.0`) |
 | dqd | ghcr.io/ctrsploit/containerd-v2.1.3:v0.2.0 | migrate from docker_archive |
 | dqd | ssst0n3/docker_archive:containerd-v2.1.3_v0.1.0 | - |
+| ctr | ghcr.io/ctrsploit/containerd-v2.1.3:ctr_v0.3.0 | v2-ready rootfs (`runc-v1.3.0:ctr_v0.3.0`) |
 | ctr | ghcr.io/ctrsploit/containerd-v2.1.3:ctr_v0.2.0 | - |
 | ctr | ssst0n3/docker_archive:ctr_containerd-v2.1.3_v0.1.0 | - |
 
@@ -39,29 +41,13 @@ uid=0(root) gid=0(root) groups=0(root)
 
 ```shell
 root@containerd-2-1-3:~# containerd --version
-containerd github.com/containerd/containerd/v2 v2.1.3 c787fb98911740dd3ff2d0e45ce88cdf01410486
+<!-- VERIFY -->
 root@containerd-2-1-3:~# runc --version
-runc version 1.3.0
-commit: v1.3.0-0-g4ca628d1
-spec: 1.2.1
-go: go1.23.8
-libseccomp: 2.5.6
+<!-- VERIFY -->
 root@containerd-2-1-3:~# cat /etc/os-release
-PRETTY_NAME="Ubuntu 24.04.4 LTS"
-NAME="Ubuntu"
-VERSION_ID="24.04"
-VERSION="24.04.4 LTS (Noble Numbat)"
-VERSION_CODENAME=noble
-ID=ubuntu
-ID_LIKE=debian
-HOME_URL="https://www.ubuntu.com/"
-SUPPORT_URL="https://help.ubuntu.com/"
-BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
-PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
-UBUNTU_CODENAME=noble
-LOGO=ubuntu-logo
+<!-- VERIFY -->
 root@containerd-2-1-3:~# uname -a
-Linux containerd-2-1-3 6.8.0-111-generic #111-Ubuntu SMP PREEMPT_DYNAMIC Sat Apr 11 23:16:02 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+<!-- VERIFY -->
 ```
 
 ## build
@@ -73,5 +59,5 @@ make all ENV=containerd/v2.1.3
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/containerd-v2.1.3:ctr_v0.2.0
+FROM ghcr.io/ctrsploit/containerd-v2.1.3:ctr_v0.3.0
 ```
