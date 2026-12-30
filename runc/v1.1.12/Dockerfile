@@ -4,7 +4,7 @@
 ARG HOSTNAME=runc-1-1-12
 ARG VERSION_RUNC=1.1.12
 ARG VERSION_UBUNTU=22.04
-ARG VERSION_IMAGE_UBUNTU=0.3.0
+ARG VERSION_IMAGE_UBUNTU=0.4.0
 
 # ================================
 # Internal Variables

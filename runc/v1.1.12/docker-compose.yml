@@ -1,6 +1,6 @@
 services:
   vm:
-    image: ghcr.io/ctrsploit/runc-v1.1.12:v0.1.0
+    image: ghcr.io/ctrsploit/runc-v1.1.12:v0.2.0
     ports:
         - "11120:22"
     tty: true

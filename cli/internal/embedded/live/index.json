@@ -1,5 +1,5 @@
 {
-  "commit": "e69496578fe91417ad35882a2b3a68eee208e543",
+  "commit": "fa8ce197128dba52de5fd41b3371705372c6fb71",
   "envs": [
     {
       "path": "bubblewrap/v0.13.1",
@@ -1242,9 +1242,9 @@
     {
       "path": "containerd/v1.7.18",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v1.7.18:v0.1.0",
+      "image": "ghcr.io/ctrsploit/containerd-v1.7.18:v0.2.0",
       "env_image": "containerd-v1.7.18",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "17180:22"
       ],
@@ -1256,7 +1256,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:a848cc840ef49236d45b0e5cd96b4a0c86d53ddfcadeca9b5b46a4eaf1cf65ce"
+      "builder_version": 2,
+      "compose_hash": "sha256:9fa880e8dd92b814ff8a119ea131e7b141481c6d67f44d9cdae7a32fa14ed611"
     },
     {
       "path": "containerd/v1.7.3",
@@ -1514,9 +1515,9 @@
     {
       "path": "containerd/v2.1.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v2.1.0:v0.1.0",
+      "image": "ghcr.io/ctrsploit/containerd-v2.1.0:v0.2.0",
       "env_image": "containerd-v2.1.0",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "21001:22"
       ],
@@ -1528,7 +1529,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:e33b262dd6e11f1b4c078bf3e23350155ae486044e88184eee5a9af85111e266"
+      "builder_version": 2,
+      "compose_hash": "sha256:ab56530db01bbf7c133a2c644022481b9748cb0085cef2e97f018c090b3dece1"
     },
     {
       "path": "containerd/v2.1.1-debug",
@@ -1558,9 +1560,9 @@
     {
       "path": "containerd/v2.1.1",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v2.1.1:v0.2.0",
+      "image": "ghcr.io/ctrsploit/containerd-v2.1.1:v0.3.0",
       "env_image": "containerd-v2.1.1",
-      "env_version": "v0.2.0",
+      "env_version": "v0.3.0",
       "ports": [
         "21100:22"
       ],
@@ -1572,14 +1574,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:7b0807e5523ca6c2101015c56ef5c47b0df4e312182fbf4e8bac006b32b388ee"
+      "builder_version": 2,
+      "compose_hash": "sha256:e30a7fb6cc80f27b045279233869213554bacf65ac98509c3be3a49cbf3a905c"
     },
     {
       "path": "containerd/v2.1.2",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v2.1.2:v0.2.0",
+      "image": "ghcr.io/ctrsploit/containerd-v2.1.2:v0.3.0",
       "env_image": "containerd-v2.1.2",
-      "env_version": "v0.2.0",
+      "env_version": "v0.3.0",
       "ports": [
         "21202:22"
       ],
@@ -1591,14 +1594,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:1d1061f6a3f104a004f8f8a010ef22add44fa5e0e4af5e0de808a98d200aa64f"
+      "builder_version": 2,
+      "compose_hash": "sha256:e35a2eafb99bd0cfed838f267caaccc477a6501130b2a6587392f9d4a07842c8"
     },
     {
       "path": "containerd/v2.1.3",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v2.1.3:v0.2.0",
+      "image": "ghcr.io/ctrsploit/containerd-v2.1.3:v0.3.0",
       "env_image": "containerd-v2.1.3",
-      "env_version": "v0.2.0",
+      "env_version": "v0.3.0",
       "ports": [
         "21300:22"
       ],
@@ -1610,14 +1614,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:93798f2192e719e9dcddcc27523e373384f03294a1299a321cb7322cc99cec26"
+      "builder_version": 2,
+      "compose_hash": "sha256:f31bc014359033960d90bb67adca0d44f406dfc63afaf37ad7d80c96e2573b04"
     },
     {
       "path": "containerd/v2.1.4",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v2.1.4:v0.2.0",
+      "image": "ghcr.io/ctrsploit/containerd-v2.1.4:v0.3.0",
       "env_image": "containerd-v2.1.4",
-      "env_version": "v0.2.0",
+      "env_version": "v0.3.0",
       "ports": [
         "21400:22"
       ],
@@ -1629,14 +1634,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:3a814d464b50bfcf7a6d589d189c598e16d45b650245eb6236bbcb06591b49a0"
+      "builder_version": 2,
+      "compose_hash": "sha256:c850b199834f0fb9873040c345bb26f186f4cae414266021cf0481b55f74c6ef"
     },
     {
       "path": "containerd/v2.1.5",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v2.1.5:v0.1.0",
+      "image": "ghcr.io/ctrsploit/containerd-v2.1.5:v0.2.0",
       "env_image": "containerd-v2.1.5",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "21500:22"
       ],
@@ -1648,14 +1654,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:fe51b3aae879a50970675394a2bc779cd89dc669006f95d70caaa891d614f069"
+      "builder_version": 2,
+      "compose_hash": "sha256:e2410b1d03371cd47bf59a2f3683d7bcd95e3d24664a5f64a572651cb7a4eb47"
     },
     {
       "path": "containerd/v2.2.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v2.2.0:v0.2.0",
+      "image": "ghcr.io/ctrsploit/containerd-v2.2.0:v0.3.0",
       "env_image": "containerd-v2.2.0",
-      "env_version": "v0.2.0",
+      "env_version": "v0.3.0",
       "ports": [
         "22000:22"
       ],
@@ -1667,14 +1674,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:186e65e950b9fd1f926f479346ba5418efec1e997ddc35a60509e8bf580dfc3a"
+      "builder_version": 2,
+      "compose_hash": "sha256:00b21cd0aceb2b47b3ab4fdcc45d6140338901acff3e812bac6138cefab011a6"
     },
     {
       "path": "containerd/v2.2.1",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v2.2.1:v0.1.0",
+      "image": "ghcr.io/ctrsploit/containerd-v2.2.1:v0.2.0",
       "env_image": "containerd-v2.2.1",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "22100:22"
       ],
@@ -1686,14 +1694,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:b8de45fd97f777f17d10d1fb39ade0a8a1a4995da3a0eab814deebce75fc212c"
+      "builder_version": 2,
+      "compose_hash": "sha256:9353c6db7a6f109db436e01d1c0bcdc38841629e75727dafd45ee020c0d6a7df"
     },
     {
       "path": "containerd/v2.2.3",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v2.2.3:v0.1.0",
+      "image": "ghcr.io/ctrsploit/containerd-v2.2.3:v0.2.0",
       "env_image": "containerd-v2.2.3",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "22300:22"
       ],
@@ -1705,14 +1714,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:eedb9787f1ffc82969a3266ad49942564b09ff3238dce82c8eeb395483cc9dc9"
+      "builder_version": 2,
+      "compose_hash": "sha256:6c23a5192999452e6f21275e067139fdb9848c38709eb106e77a24da30a3aa11"
     },
     {
       "path": "containerd/v2.3.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v2.3.0:v0.2.0",
+      "image": "ghcr.io/ctrsploit/containerd-v2.3.0:v0.3.0",
       "env_image": "containerd-v2.3.0",
-      "env_version": "v0.2.0",
+      "env_version": "v0.3.0",
       "ports": [
         "23300:22"
       ],
@@ -1724,14 +1734,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:f7d48ab8afc3d694711c3901013b0473285fbb09162f04b2d65b79e574003883"
+      "builder_version": 2,
+      "compose_hash": "sha256:15e6c99fc738d6f5c96f3c88d2716e15ac2124de8be953d1d3a4535f04c83608"
     },
     {
       "path": "containerd/v2.3.1",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v2.3.1:v0.1.0",
+      "image": "ghcr.io/ctrsploit/containerd-v2.3.1:v0.2.0",
       "env_image": "containerd-v2.3.1",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "23310:22"
       ],
@@ -1743,14 +1754,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:3f29548cacef9eb064f635cf2bc13a6139f1f61b8691305f3ca4f103ac815078"
+      "builder_version": 2,
+      "compose_hash": "sha256:0048b5cecb35e884247ee0b3668ef6a80e78732c08b5e5148287bd2cf8a0794b"
     },
     {
       "path": "containerd/v2.3.2",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v2.3.2:v0.1.0",
+      "image": "ghcr.io/ctrsploit/containerd-v2.3.2:v0.2.0",
       "env_image": "containerd-v2.3.2",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "23320:22"
       ],
@@ -1762,14 +1774,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:0048994effdcf120b9afe8695cd059747869dd5a66f3c9d7c145d09be956a5fa"
+      "builder_version": 2,
+      "compose_hash": "sha256:81f17ccf53ffd5ac9170f8a47ea028586425cfb03308dc17e220a83b43ec5b95"
     },
     {
       "path": "containerd/v2.3.5",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v2.3.5:v0.1.0",
+      "image": "ghcr.io/ctrsploit/containerd-v2.3.5:v0.2.0",
       "env_image": "containerd-v2.3.5",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "23350:22"
       ],
@@ -1781,14 +1794,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:610ecf94e30a0de6d69c920e5baae367145358674d378a8ffd1da8b2c8718c49"
+      "builder_version": 2,
+      "compose_hash": "sha256:a2028e322c98676ee2b52602ba6f4efbae94c33f37129f6f6fc9caca503cf710"
     },
     {
       "path": "containerd/v2.4.1",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v2.4.1:v0.1.0",
+      "image": "ghcr.io/ctrsploit/containerd-v2.4.1:v0.2.0",
       "env_image": "containerd-v2.4.1",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "24100:22"
       ],
@@ -1800,7 +1814,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:8c447db7ae19c4ae71a7ef4055642882ca20db9c1268b6d548b53c9951ec6c0a"
+      "builder_version": 2,
+      "compose_hash": "sha256:16bef128a9b704247b1b17b064be661a04ff28ef639be03bcd9cc21bca255e96"
     },
     {
       "path": "containerd/v2.4.4",
@@ -8240,9 +8255,9 @@
     {
       "path": "runc/v1.1.12",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/runc-v1.1.12:v0.1.0",
+      "image": "ghcr.io/ctrsploit/runc-v1.1.12:v0.2.0",
       "env_image": "runc-v1.1.12",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "11120:22"
       ],
@@ -8254,7 +8269,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:413c48bf32d269b42f56d8715b12441bc25e16f1f4e2ea34b003d2440a058fff"
+      "builder_version": 2,
+      "compose_hash": "sha256:5ba5c4aaf38c248b583bdf27c3a61a33ec68c7a5e56d2cc897d9197d85a44916"
     },
     {
       "path": "runc/v1.1.13",

@@ -1,6 +1,6 @@
 services:
   vm:
-    image: ghcr.io/ctrsploit/containerd-v2.4.1:v0.1.0
+    image: ghcr.io/ctrsploit/containerd-v2.4.1:v0.2.0
     ports:
         - "24100:22"
     tty: true
