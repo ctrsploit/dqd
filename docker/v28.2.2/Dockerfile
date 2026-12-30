@@ -10,7 +10,7 @@ ARG VERSION_BUILDX=0.24.0
 # https://github.com/moby/moby/blob/v28.2.2/Dockerfile#L24
 ARG VERSION_COMPOSE=2.36.2
 ARG VERSION_UBUNTU=24.04
-ARG VERSION_IMAGE=0.4.0
+ARG VERSION_IMAGE=0.5.1
 
 ARG BASE_IMAGE=ghcr.io/ctrsploit/ubuntu-${VERSION_UBUNTU}:ctr_v${VERSION_IMAGE}
 FROM ${BASE_IMAGE}
@@ -34,6 +34,7 @@ RUN apt-get update && \
     docker-ce-cli=5:${VERSION_DOCKER}-1~ubuntu.24.04~noble \
     containerd.io=${VERSION_CONTAINERD}-1 \
     docker-buildx-plugin=${VERSION_BUILDX}-1~ubuntu.24.04~noble \
-    docker-compose-plugin=${VERSION_COMPOSE}-1~ubuntu.24.04~noble
+    docker-compose-plugin=${VERSION_COMPOSE}-1~ubuntu.24.04~noble && \
+    apt-get clean -y && rm -rf /var/lib/apt/lists/*
 
 RUN echo "${HOSTNAME}" > /etc/hostname

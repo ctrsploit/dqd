@@ -14,7 +14,7 @@ ARG VERSION_UBUNTU=26.04
 # ============================================================================
 # Internal variables
 # ============================================================================
-ARG BASE_IMAGE=ghcr.io/ctrsploit/ubuntu-${VERSION_UBUNTU}:ctr_v0.1.0
+ARG BASE_IMAGE=ghcr.io/ctrsploit/ubuntu-${VERSION_UBUNTU}:ctr_v0.2.0
 ARG URL_DOCKER_REPO_KEY=https://download.docker.com/linux/ubuntu/gpg
 ARG URL_DOCKER_REPO=https://download.docker.com/linux/ubuntu
 ARG VERSION_PKG_DOCKER=5:${VERSION_DOCKER}-1~ubuntu.26.04~resolute

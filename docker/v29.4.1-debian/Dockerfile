@@ -14,7 +14,7 @@ ARG VERSION_DEBIAN=12.0
 # ============================================================================
 # Internal variables
 # ============================================================================
-ARG BASE_IMAGE=ghcr.io/ctrsploit/debian-${VERSION_DEBIAN}:ctr_v0.2.0
+ARG BASE_IMAGE=ghcr.io/ctrsploit/debian-${VERSION_DEBIAN}:ctr_v0.3.0
 ARG URL_DOCKER_REPO_KEY=https://download.docker.com/linux/debian/gpg
 ARG URL_DOCKER_REPO=https://download.docker.com/linux/debian
 ARG VERSION_PKG_DOCKER=5:${VERSION_DOCKER}-1~debian.12~bookworm
@@ -48,5 +48,6 @@ RUN apt-get update && \
     docker-ce-cli=${VERSION_PKG_DOCKER} \
     containerd.io=${VERSION_PKG_CONTAINERD} \
     docker-buildx-plugin=${VERSION_PKG_BUILDX} \
-    docker-compose-plugin=${VERSION_PKG_COMPOSE}
+    docker-compose-plugin=${VERSION_PKG_COMPOSE} && \
+    apt-get clean -y && rm -rf /var/lib/apt/lists/*
 RUN echo "${HOSTNAME}" > /etc/hostname

@@ -10,7 +10,7 @@ ARG VERSION_BUILDX=0.29.1
 # https://github.com/moby/moby/blob/docker-v29.1.0/Dockerfile#L27
 ARG VERSION_COMPOSE=2.40.0
 ARG VERSION_UBUNTU=24.04
-ARG VERSION_IMAGE=0.4.0
+ARG VERSION_IMAGE=0.5.1
 
 # ============================================================================
 # Internal variables
@@ -42,5 +42,6 @@ RUN apt-get update && \
     docker-ce-cli=5:${VERSION_DOCKER}-1~ubuntu.24.04~noble \
     containerd.io=${VERSION_CONTAINERD}-2~ubuntu.24.04~noble \
     docker-buildx-plugin=${VERSION_BUILDX}-1~ubuntu.24.04~noble \
-    docker-compose-plugin=${VERSION_COMPOSE}-1~ubuntu.24.04~noble
+    docker-compose-plugin=${VERSION_COMPOSE}-1~ubuntu.24.04~noble && \
+    apt-get clean -y && rm -rf /var/lib/apt/lists/*
 RUN echo "${HOSTNAME}" > /etc/hostname

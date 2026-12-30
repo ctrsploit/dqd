@@ -1,5 +1,5 @@
 {
-  "commit": "fa8ce197128dba52de5fd41b3371705372c6fb71",
+  "commit": "73d2b1ff51f8b86fc42b12d73fb99effc75a145a",
   "envs": [
     {
       "path": "bubblewrap/v0.13.1",
@@ -3105,9 +3105,9 @@
     {
       "path": "docker/v28.0.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v28.0.0:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v28.0.0:v0.2.0",
       "env_image": "docker-v28.0.0",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "28000:22"
       ],
@@ -3116,18 +3116,18 @@
       "ssh_password": "root",
       "project": "docker-28-0-0",
       "has_kvm": true,
-      "kvm_command": "/start.sh -enable-kvm",
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:72dc9df497be1eb252781bf76d91847bd61172272d35ee2e32ae1e9ab893a2f8"
+      "builder_version": 2,
+      "compose_hash": "sha256:0f602962345c80580213fb72af5cffc8eaa804b8af5b3dd01f789270dbfb3d3a"
     },
     {
       "path": "docker/v28.0.1",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v28.0.1:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v28.0.1:v0.2.0",
       "env_image": "docker-v28.0.1",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "28010:22"
       ],
@@ -3136,11 +3136,11 @@
       "ssh_password": "root",
       "project": "docker-28-0-1",
       "has_kvm": true,
-      "kvm_command": "/start.sh -enable-kvm",
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:88a5fea470fa062a47e2ef81139895cfd97a85dc5277e289fee3e852b1c3480a"
+      "builder_version": 2,
+      "compose_hash": "sha256:1950dd7f1f5e2a4fc53b3616c172ed660ded89d7c50b2a42a433efbc0be969c4"
     },
     {
       "path": "docker/v28.0.4-centos-stream9-runc-v1.2.5-debug",
@@ -3166,9 +3166,9 @@
     {
       "path": "docker/v28.0.4-centos-stream9",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v28.0.4-centos-stream9:v0.2.0",
+      "image": "ghcr.io/ctrsploit/docker-v28.0.4-centos-stream9:v0.3.0",
       "env_image": "docker-v28.0.4-centos-stream9",
-      "env_version": "v0.2.0",
+      "env_version": "v0.3.0",
       "ports": [
         "28049:22"
       ],
@@ -3180,7 +3180,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:4b6a842d08aec97925e6cf03fdffa5d008196b46d1797a90c01d4b23fc3c10c0"
+      "builder_version": 2,
+      "compose_hash": "sha256:614b8128eb42b8bbe2d974f99cca23289e200f621fa06ee1f4592bd26271f021"
     },
     {
       "path": "docker/v28.0.4-debug",
@@ -3208,9 +3209,9 @@
     {
       "path": "docker/v28.0.4",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v28.0.4:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v28.0.4:v0.2.0",
       "env_image": "docker-v28.0.4",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "28040:22"
       ],
@@ -3219,18 +3220,18 @@
       "ssh_password": "root",
       "project": "docker-28-0-4",
       "has_kvm": true,
-      "kvm_command": "/start.sh -enable-kvm",
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:ba01a979bf02175ec1fa710a52f7d368916bd932ac67ad30274966d604ca3940"
+      "builder_version": 2,
+      "compose_hash": "sha256:6b9615112e492fe967ad9608def520e28fd7aa1c20d95b6ac82c574d5ea5113d"
     },
     {
       "path": "docker/v28.1.1",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v28.1.1:v0.2.0",
+      "image": "ghcr.io/ctrsploit/docker-v28.1.1:v0.3.0",
       "env_image": "docker-v28.1.1",
-      "env_version": "v0.2.0",
+      "env_version": "v0.3.0",
       "ports": [
         "28110:22"
       ],
@@ -3239,18 +3240,18 @@
       "ssh_password": "root",
       "project": "docker-28-1-1",
       "has_kvm": true,
-      "kvm_command": "/start.sh -enable-kvm",
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:36524e420dac6e92aee6c7d1e718e7b98031a8fe467e6a5ce976d89833452051"
+      "builder_version": 2,
+      "compose_hash": "sha256:bf225a2467ce6e5a50e8de811ab500f82552292f4a6459f66b6d367f5799b0fa"
     },
     {
       "path": "docker/v28.2.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v28.2.0:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v28.2.0:v0.2.0",
       "env_image": "docker-v28.2.0",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "28200:22"
       ],
@@ -3259,11 +3260,11 @@
       "ssh_password": "root",
       "project": "docker-28-2-0",
       "has_kvm": true,
-      "kvm_command": "/start.sh -enable-kvm",
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:7f5c71385c49fdf80d6728105dbee7cdd904873e71464426b57988c7622414d8"
+      "builder_version": 2,
+      "compose_hash": "sha256:139ba8568dcb19618ad8aca603f4ea779b2ee4832c2aa49c24c85af8406434d1"
     },
     {
       "path": "docker/v28.2.2-containerd-v2.1.0",
@@ -3288,9 +3289,9 @@
     {
       "path": "docker/v28.2.2",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v28.2.2:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v28.2.2:v0.2.0",
       "env_image": "docker-v28.2.2",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "28220:22"
       ],
@@ -3299,11 +3300,11 @@
       "ssh_password": "root",
       "project": "docker-28-2-2",
       "has_kvm": true,
-      "kvm_command": "/start.sh -enable-kvm",
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:7263acdfeb6b18435a044c9097bf8929443ca75ca2e87d7d46f463a7f2174248"
+      "builder_version": 2,
+      "compose_hash": "sha256:82bec04420b71f19bdfa90dc14ca85c170143e9e1618f320b8665fe3b2c26955"
     },
     {
       "path": "docker/v28.3.2-cron",
@@ -3328,9 +3329,9 @@
     {
       "path": "docker/v28.3.2",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v28.3.2:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v28.3.2:v0.2.0",
       "env_image": "docker-v28.3.2",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "28320:22"
       ],
@@ -3339,18 +3340,18 @@
       "ssh_password": "root",
       "project": "docker-28-3-2",
       "has_kvm": true,
-      "kvm_command": "/start.sh -enable-kvm",
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:349dcbcc47c16fa9fcc443d7e495b743e500a466d1142528da3ca4a96ef5e73e"
+      "builder_version": 2,
+      "compose_hash": "sha256:f9d3c91e8239df0dfdb571d434e6a5c847c47e3644c26fa091a14d055a73ca93"
     },
     {
       "path": "docker/v29.1.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v29.1.0:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v29.1.0:v0.2.0",
       "env_image": "docker-v29.1.0",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "29101:22"
       ],
@@ -3362,14 +3363,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:010ba3e628b97aa6219a77c3d3e3c832e619c2e20f95b15427976e0dfebbf2ce"
+      "builder_version": 2,
+      "compose_hash": "sha256:dfa25dc78fda06922e4c32badcc53298cb799fb17db2051d5fe95c6420e91144"
     },
     {
       "path": "docker/v29.10.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v29.10.0:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v29.10.0:v0.2.0",
       "env_image": "docker-v29.10.0",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "29100:22"
       ],
@@ -3381,14 +3383,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:40d2612912a5dbef1144aee16d0168a016d4ab3da980d21398f5ae5f68bc0791"
+      "builder_version": 2,
+      "compose_hash": "sha256:64d0d174c5e249650ab621fc7bf764303155154d69522af31981e7788150aca5"
     },
     {
       "path": "docker/v29.10.2",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v29.10.2:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v29.10.2:v0.2.0",
       "env_image": "docker-v29.10.2",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "29102:22"
       ],
@@ -3400,14 +3403,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:80a70e193e9c6515d0bb9389fd7ca6e8c4319cc9d7f2680070b73053132fa0c7"
+      "builder_version": 2,
+      "compose_hash": "sha256:9d9cca95c6792a17ebb73748df46adafc99f0edc57baa72b74769fc8f2834490"
     },
     {
       "path": "docker/v29.4.1-debian",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v29.4.1-debian:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v29.4.1-debian:v0.2.0",
       "env_image": "docker-v29.4.1-debian",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "29411:22"
       ],
@@ -3419,7 +3423,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:b40bd8f110d44679ec115b10f639b254eb9b59d202e38bdb6b60a22dede4bd7d"
+      "builder_version": 2,
+      "compose_hash": "sha256:33e06bba42b4a398eed1b5719f1c497c7d003bbfb4e39fafd06725e96aa26b6d"
     },
     {
       "path": "docker/v29.4.1",
@@ -3444,9 +3449,9 @@
     {
       "path": "docker/v29.5.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v29.5.0:v0.1.1",
+      "image": "ghcr.io/ctrsploit/docker-v29.5.0:v0.2.0",
       "env_image": "docker-v29.5.0",
-      "env_version": "v0.1.1",
+      "env_version": "v0.2.0",
       "ports": [
         "29500:22"
       ],
@@ -3458,14 +3463,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:eb19fb4e8d64bc0dcf6a335ff978f4937ca33551b85d0c448348926c70cf27dd"
+      "builder_version": 2,
+      "compose_hash": "sha256:1cc194c0dcaf460d06952771d06aa38334760b4c9c9e3fbac160513b5d64bc81"
     },
     {
       "path": "docker/v29.5.1",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v29.5.1:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v29.5.1:v0.2.0",
       "env_image": "docker-v29.5.1",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "29510:22"
       ],
@@ -3477,7 +3483,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:89ea1b7c58febd38010a140cc04a5a1b7189de46224ffbb7c19c846c45a6f291"
+      "builder_version": 2,
+      "compose_hash": "sha256:b08c6067691f2ed82af43593cee725a6a9b156ce61d5bfc40f44560f995038bd"
     },
     {
       "path": "docker/v29.5.2-criu",
@@ -3501,9 +3508,9 @@
     {
       "path": "docker/v29.5.2",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v29.5.2:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v29.5.2:v0.2.0",
       "env_image": "docker-v29.5.2",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "29520:22"
       ],
@@ -3515,14 +3522,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:b309e985b53d15c630d1e827fe6a6630aa7289953d616a6e9dd115647648edf0"
+      "builder_version": 2,
+      "compose_hash": "sha256:ba06bb1d1f67de44aec8daca77c3b8dd3af5a3172f1d2b347f7376bf4c62164f"
     },
     {
       "path": "docker/v29.6.2",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v29.6.2:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v29.6.2:v0.2.0",
       "env_image": "docker-v29.6.2",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "29620:22"
       ],
@@ -3534,14 +3542,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:99cc20b55cd782c69e5113d593fb8778f3fd240888091c3e6e19e93617395039"
+      "builder_version": 2,
+      "compose_hash": "sha256:7a0c3cf37df789dc3bbcae545bab34d3ffed07a9ea08c7b2e43f2416d66ec480"
     },
     {
       "path": "docker/v29.7.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v29.7.0:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v29.7.0:v0.2.0",
       "env_image": "docker-v29.7.0",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "29621:22"
       ],
@@ -3553,14 +3562,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:112bb36f962ee53869c9923db1c03963799d557e495c1f016b923faf4273931a"
+      "builder_version": 2,
+      "compose_hash": "sha256:51b5c250da4b851e8a148c59598119d08a751b827bee1b08ab15a0629fa50f96"
     },
     {
       "path": "docker/v29.7.1",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v29.7.1:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v29.7.1:v0.2.0",
       "env_image": "docker-v29.7.1",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "29710:22"
       ],
@@ -3572,14 +3582,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:a2b9e962a283f063e8fa34a952f88ffc4cc1eed948b303a37fc0f43e5bf77e71"
+      "builder_version": 2,
+      "compose_hash": "sha256:a9e79cf207e3e72b536a57e472977f551f2dbbf2f7505f8a2e0f431d4c8f6aa3"
     },
     {
       "path": "docker/v29.7.2",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v29.7.2:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v29.7.2:v0.2.0",
       "env_image": "docker-v29.7.2",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "29720:22"
       ],
@@ -3591,7 +3602,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:2ce004a132e5bc3c1416f4920fd34b1466ed862a0dba9968200dee03b2563977"
+      "builder_version": 2,
+      "compose_hash": "sha256:747ae5bef4f0c164e4824a5c683e76a047e78d916ac855217ea3146e942e74d8"
     },
     {
       "path": "docker/v29.8.0-rc.1",
@@ -3615,9 +3627,9 @@
     {
       "path": "docker/v29.9.2-debian-13.7",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/docker-v29.9.2-debian-13.7:v0.1.0",
+      "image": "ghcr.io/ctrsploit/docker-v29.9.2-debian-13.7:v0.2.0",
       "env_image": "docker-v29.9.2-debian-13.7",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "29412:22"
       ],
@@ -3629,7 +3641,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:3852f5f4ba82ee9e16fdd1d26bd17645d4a4c4c85de9df8139d4b702deae0341"
+      "builder_version": 2,
+      "compose_hash": "sha256:fafe37af3f486f2aff9941aa0187c8ee538874f349b017256de989d4a17550c0"
     },
     {
       "path": "dqd/cgroup-v1-builder",
