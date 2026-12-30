@@ -2,10 +2,12 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/runc-v1.3.0-rc.2:latest | points to `v0.1.0` |
+| dqd | ghcr.io/ctrsploit/runc-v1.3.0-rc.2:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/runc-v1.3.0-rc.2:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=ubuntu/24.04`) |
 | dqd | ghcr.io/ctrsploit/runc-v1.3.0-rc.2:v0.1.0 | migrate from docker_archive |
 | dqd | ssst0n3/docker_archive:runc-v1.3.0-rc.2_v0.2.0 | - |
 | dqd | ssst0n3/docker_archive:runc-v1.3.0-rc.2_v0.1.0 | - |
+| ctr | ghcr.io/ctrsploit/runc-v1.3.0-rc.2:ctr_v0.2.0 | v2-ready rootfs (`ubuntu-24.04:ctr_v0.5.1`) |
 | ctr | ghcr.io/ctrsploit/runc-v1.3.0-rc.2:ctr_v0.1.0 | - |
 | ctr | ssst0n3/docker_archive:ctr_runc-v1.3.0-rc.2_v0.2.0 | - |
 | ctr | ssst0n3/docker_archive:ctr_runc-v1.3.0-rc.2_v0.1.0 | - |
@@ -49,27 +51,11 @@ Enter 'help' for a list of built-in commands.
 
 ```shell
 root@runc-1-3-0-rc-2:~# runc --version
-runc version 1.3.0-rc.2
-commit: v1.3.0-rc.2-0-g159c67f8
-spec: 1.2.1
-go: go1.23.7
-libseccomp: 2.5.6
+<!-- VERIFY -->
 root@runc-1-3-0-rc-2:~# cat /etc/os-release
-PRETTY_NAME="Ubuntu 24.04.4 LTS"
-NAME="Ubuntu"
-VERSION_ID="24.04"
-VERSION="24.04.4 LTS (Noble Numbat)"
-VERSION_CODENAME=noble
-ID=ubuntu
-ID_LIKE=debian
-HOME_URL="https://www.ubuntu.com/"
-SUPPORT_URL="https://help.ubuntu.com/"
-BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
-PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
-UBUNTU_CODENAME=noble
-LOGO=ubuntu-logo
+<!-- VERIFY -->
 root@runc-1-3-0-rc-2:~# uname -a
-Linux runc-1-3-0-rc-2 6.8.0-117-generic #117-Ubuntu SMP PREEMPT_DYNAMIC Tue May  5 19:26:24 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+<!-- VERIFY -->
 ```
 
 ## build
@@ -81,5 +67,5 @@ make all ENV=runc/v1.3.0-rc.2
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/runc-v1.3.0-rc.2:ctr_v0.1.0
+FROM ghcr.io/ctrsploit/runc-v1.3.0-rc.2:ctr_v0.2.0
 ```

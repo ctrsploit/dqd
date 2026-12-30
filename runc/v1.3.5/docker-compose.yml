@@ -1,7 +1,7 @@
 services:
   vm:
-    image: ghcr.io/ctrsploit/runc-v1.3.5:v0.1.0
+    image: ghcr.io/ctrsploit/runc-v1.3.5:v0.2.0
     ports:
         - "13520:22"
     tty: true
-    stdin_open: true 
+    stdin_open: true
