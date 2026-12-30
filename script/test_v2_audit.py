@@ -285,6 +285,28 @@ class TestV2Audit(unittest.TestCase):
             loaded = v2_audit.load_local_manifest(oci_dir, arch="amd64")
             self.assertEqual(loaded["layers"][0]["digest"], "sha256:111")
 
+    def test_check_reuse_config_standalone_rootfs_exemption(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._write(
+                root,
+                "centos/stream9/.env",
+                "VERSION=v0.3.0\nIMAGE=centos-stream9\nBUILDER=v2\n",
+            )
+            self._write(
+                root,
+                "runc/selinux/.env",
+                "VERSION=v0.2.0\nIMAGE=runc-selinux\nBUILDER=v2\n"
+                "# V2_STANDALONE_ROOTFS_OK: SELinux /.autorelabel needs full rootfs\n",
+            )
+            self._write(
+                root,
+                "runc/selinux/Dockerfile",
+                "FROM ghcr.io/ctrsploit/centos-stream9:ctr_v0.3.0\n",
+            )
+            cfg = v2_audit.check_parent_env_config(root, "runc/selinux")
+            self.assertTrue(cfg["ok"], cfg["issues"])
+
 
 if __name__ == "__main__":
     unittest.main()

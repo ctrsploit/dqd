@@ -1,6 +1,6 @@
 services:
   vm:
-    image: ghcr.io/ctrsploit/ubuntu-14.04:v0.2.0
+    image: ghcr.io/ctrsploit/ubuntu-14.04:v0.3.0
     ports:
         - "14040:22"
     tty: true

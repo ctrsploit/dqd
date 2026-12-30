@@ -17,20 +17,28 @@ ARG BASE_IMAGE=ubuntu:${VERSION_UBUNTU}
 FROM ${BASE_IMAGE} AS build
 ARG SSH_PASSWORD
 ARG SSH_PUB_KEY
-
-# apt sources
-RUN sed -i 's/archive/old-releases/g' /etc/apt/sources.list
-
-# install packages
-RUN apt-get update && \
-  DEBIAN_FRONTEND=noninteractive apt-get install -y xterm vim openssh-server && \
-  rm -rf /var/lib/apt/lists/* && \
-  echo "PermitRootLogin yes" >> /etc/ssh/sshd_config
-
-# password
-RUN echo "root:${SSH_PASSWORD}" | chpasswd && \
-  mkdir -p /root/.ssh/ && \
-  echo "${SSH_PUB_KEY}" >> /root/.ssh/authorized_keys
-
 ARG HOSTNAME
-RUN echo "${HOSTNAME}" > /etc/hostname
+
+# apt sources (Ubuntu 12.04 precise moved to old-releases)
+RUN sed -i -E 's/(archive|security)\.ubuntu\.com/old-releases.ubuntu.com/g' /etc/apt/sources.list
+
+# install kernel, upstart init, networking, ssh, and common packages (v2-ready rootfs)
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        linux-image-virtual \
+        upstart \
+        udev \
+        ifupdown \
+        isc-dhcp-client \
+        iproute \
+        openssh-server \
+        xterm \
+        vim && \
+    rm -rf /var/lib/apt/lists/* && \
+    echo "PermitRootLogin yes" >> /etc/ssh/sshd_config && \
+    echo "root:${SSH_PASSWORD}" | chpasswd && \
+    mkdir -p /root/.ssh && \
+    chmod 700 /root/.ssh && \
+    echo "${SSH_PUB_KEY}" >> /root/.ssh/authorized_keys && \
+    chmod 600 /root/.ssh/authorized_keys && \
+    echo "${HOSTNAME}" > /etc/hostname

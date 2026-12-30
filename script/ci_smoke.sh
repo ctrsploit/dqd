@@ -354,7 +354,19 @@ if [ -n '${expected_kver}' ] && [ \"\${kver}\" != '${expected_kver}' ]; then
     echo \"kernel mismatch: got \${kver}, want ${expected_kver}\" >&2
     exit 1
 fi
-grep -qw overlay /proc/filesystems || modprobe overlay
+if ! grep -qE '(^|[[:space:]])(overlay|overlayfs)\$' /proc/filesystems; then
+    if ! modprobe overlay 2>/dev/null && ! modprobe overlayfs 2>/dev/null; then
+        case \"\${kver}\" in
+            2.*|3.[0-9].*|3.1[0-7].*)
+                echo \"legacy kernel \${kver}: overlay module not required\"
+                ;;
+            *)
+                echo \"overlay module unavailable on \${kver}\" >&2
+                exit 1
+                ;;
+        esac
+    fi
+fi
 "
             ;;
         runtime)

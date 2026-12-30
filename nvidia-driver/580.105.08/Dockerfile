@@ -1,8 +1,8 @@
 # ============================================================================
 # Configuration variables
 # ============================================================================
-# Ubuntu 24.04 dqd distro layer (same base as the other dqd environments).
-ARG VERSION_UBUNTU=0.4.0
+# Ubuntu 24.04 dqd distro layer (v2-ready rootfs with systemd + ssh).
+ARG VERSION_UBUNTU=0.5.1
 # Kernel the modules are built for; dqd converts this image with KERNEL=false
 # in the consumer environment, so this kernel is the one that boots.
 ARG VERSION_KERNEL=6.8.0-101
@@ -58,9 +58,16 @@ RUN apt update && \
 
 # Pinned Ubuntu 24.04 generic kernel, from the security archive pool so an
 # exact ABI stays downloadable after it is superseded in the apt indexes.
-# linux-modules-extra carries crypto/ecc.ko, which the driver's UVM stack
-# preloads on module setup.
+# Purge any base linux-image/modules first so 6.8.0-101-generic is the sole
+# kernel extracted by Builder v2. linux-modules-extra carries crypto/ecc.ko,
+# which the driver's UVM stack preloads on module setup.
 RUN TMP_DIR="$(mktemp -d)" && \
+    OLD_KPKGS="$(dpkg-query -W -f='${Package}\n' 'linux-image-*' 'linux-modules-*' 2>/dev/null || true)" && \
+    if [ -n "${OLD_KPKGS}" ]; then \
+        DEBIAN_FRONTEND=noninteractive apt-get purge -y ${OLD_KPKGS} && \
+        DEBIAN_FRONTEND=noninteractive apt-get autoremove -y; \
+    fi && \
+    rm -rf /lib/modules/* /boot/vmlinuz-* /boot/config-* /boot/initrd.img-* && \
     curl -fsSL "${URL_KERNEL_IMAGE}" -o "${TMP_DIR}/linux-image.deb" && \
     curl -fsSL "${URL_KERNEL_MODULES}" -o "${TMP_DIR}/linux-modules.deb" && \
     curl -fsSL "${URL_KERNEL_MODULES_EXTRA}" -o "${TMP_DIR}/linux-modules-extra.deb" && \

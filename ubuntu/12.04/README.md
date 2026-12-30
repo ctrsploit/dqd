@@ -2,11 +2,13 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/ubuntu-12.04:latest | points to `v0.2.0` |
-| dqd | ghcr.io/ctrsploit/ubuntu-12.04:v0.2.0 | migrate from docker_archive |
+| dqd | ghcr.io/ctrsploit/ubuntu-12.04:latest | points to `v0.3.0` |
+| dqd | ghcr.io/ctrsploit/ubuntu-12.04:v0.3.0 | Builder v2 + `dqd-agent` (3.x legacy kernel + Upstart + ECDSA) |
+| dqd | ghcr.io/ctrsploit/ubuntu-12.04:v0.2.0 | migrate from docker_archive (v1) |
 | dqd | ssst0n3/docker_archive:ubuntu-12.04_v0.2.0 | install the built-in ssh key |
 | dqd | ssst0n3/docker_archive:ubuntu-12.04_v0.1.0 | - |
-| ctr | ghcr.io/ctrsploit/ubuntu-12.04:ctr_v0.2.0 | - |
+| ctr | ghcr.io/ctrsploit/ubuntu-12.04:ctr_v0.3.0 | v2-ready rootfs (kernel + upstart + ssh) |
+| ctr | ghcr.io/ctrsploit/ubuntu-12.04:ctr_v0.2.0 | v1 rootfs |
 | ctr | ssst0n3/docker_archive:ctr_ubuntu-12.04_v0.2.0 | install the built-in ssh key |
 | ctr | ssst0n3/docker_archive:ctr_ubuntu-12.04_v0.1.0 | - |
 
@@ -29,16 +31,13 @@ $ docker compose -f docker-compose.yml -f docker-compose.kvm.yml up -d
 $ ./ssh
 ```
 
+### versions
+
 ```shell
 root@ubuntu12-04:~# uname -a
-Linux ubuntu12-04 3.2.0-150-virtual #197-Ubuntu SMP Mon Apr 5 23:03:53 UTC 2021 x86_64 x86_64 x86_64 GNU/Linux
+<!-- VERIFY -->
 root@ubuntu12-04:~# cat /etc/os-release
-NAME="Ubuntu"
-VERSION="12.04.5 LTS, Precise Pangolin"
-ID=ubuntu
-ID_LIKE=debian
-PRETTY_NAME="Ubuntu precise (12.04.5 LTS)"
-VERSION_ID="12.04"
+<!-- VERIFY -->
 ```
 
 ## build
@@ -50,5 +49,5 @@ make all ENV=ubuntu/12.04
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/ubuntu-12.04:ctr_v0.2.0
+FROM ghcr.io/ctrsploit/ubuntu-12.04:ctr_v0.3.0
 ```
