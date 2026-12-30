@@ -2,8 +2,10 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/docker-v29.1.0:latest | points to `v0.1.0` |
+| dqd | ghcr.io/ctrsploit/docker-v29.1.0:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/docker-v29.1.0:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=ubuntu/24.04`) |
 | dqd | ghcr.io/ctrsploit/docker-v29.1.0:v0.1.0 | docker 29.1.0 |
+| ctr | ghcr.io/ctrsploit/docker-v29.1.0:ctr_v0.2.0 | v2-ready rootfs (`ubuntu-24.04:ctr_v0.5.1`) |
 | ctr | ghcr.io/ctrsploit/docker-v29.1.0:ctr_v0.1.0 | - |
 
 ## usage
@@ -66,53 +68,15 @@ For more examples and ideas, visit:
  https://docs.docker.com/get-started/
 ```
 
-## versions
+### versions
 
 ```shell
 root@docker-29-1-0:~# docker version
-Client: Docker Engine - Community
- Version:           29.1.0
- API version:       1.52
- Go version:        go1.25.4
- Git commit:        360952c
- Built:             Thu Nov 27 16:42:29 2025
- OS/Arch:           linux/amd64
- Context:           default
-
-Server: Docker Engine - Community
- Engine:
-  Version:          29.1.0
-  API version:      1.52 (minimum version 1.44)
-  Go version:       go1.25.4
-  Git commit:       710302e
-  Built:            Thu Nov 27 16:42:29 2025
-  OS/Arch:          linux/amd64
-  Experimental:     false
- containerd:
-  Version:          v2.2.0
-  GitCommit:        1c4457e00facac03ce1d75f7b6777a7a851e5c41
- runc:
-  Version:          1.3.4
-  GitCommit:        v1.3.4-0-gd6d73eb8
- docker-init:
-  Version:          0.19.0
-  GitCommit:        de40ad0
+<!-- VERIFY -->
 root@docker-29-1-0:~# cat /etc/os-release
-PRETTY_NAME="Ubuntu 24.04.4 LTS"
-NAME="Ubuntu"
-VERSION_ID="24.04"
-VERSION="24.04.4 LTS (Noble Numbat)"
-VERSION_CODENAME=noble
-ID=ubuntu
-ID_LIKE=debian
-HOME_URL="https://www.ubuntu.com/"
-SUPPORT_URL="https://help.ubuntu.com/"
-BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
-PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
-UBUNTU_CODENAME=noble
-LOGO=ubuntu-logo
+<!-- VERIFY -->
 root@docker-29-1-0:~# uname -a
-Linux docker-29-1-0 6.8.0-155-generic #155-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 12:32:28 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+<!-- VERIFY -->
 ```
 
 ## build
@@ -124,5 +88,5 @@ make all ENV=docker/v29.1.0
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/docker-v29.1.0:ctr_v0.1.0
+FROM ghcr.io/ctrsploit/docker-v29.1.0:ctr_v0.2.0
 ```

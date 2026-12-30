@@ -2,8 +2,10 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/docker-v29.9.2-debian-13.7:latest | points to `v0.1.0` |
+| dqd | ghcr.io/ctrsploit/docker-v29.9.2-debian-13.7:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/docker-v29.9.2-debian-13.7:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=debian/13.7`) |
 | dqd | ghcr.io/ctrsploit/docker-v29.9.2-debian-13.7:v0.1.0 | Docker 29.9.2 on Debian 13.7 (trixie) |
+| ctr | ghcr.io/ctrsploit/docker-v29.9.2-debian-13.7:ctr_v0.2.0 | v2-ready rootfs (`debian-13.7:ctr_v0.2.0`) |
 | ctr | ghcr.io/ctrsploit/docker-v29.9.2-debian-13.7:ctr_v0.1.0 | - |
 
 ## usage
@@ -64,54 +66,15 @@ For more examples and ideas, visit:
 
 ```shell
 root@docker-29-9-2-debian-13-7:~# docker version
-Client: Docker Engine - Community
- Version:           29.9.2
- API version:       1.56
- Go version:        go1.26.10
- Git commit:        a82e528
- Built:             Tue Oct 20 18:45:13 2026
- OS/Arch:           linux/amd64
- Context:           default
-
-Server: Docker Engine - Community
- Engine:
-  Version:          29.9.2
-  API version:      1.56 (minimum version 1.40)
-  Go version:       go1.26.10
-  Git commit:       0367cbe
-  Built:            Tue Oct 20 18:45:13 2026
-  OS/Arch:          linux/amd64
-  Experimental:     false
- containerd:
-  Version:          v2.4.2
-  GitCommit:        b7a25261e029d68978bbf290df0a62fc819b3c51
- runc:
-  Version:          1.5.2
-  GitCommit:        v1.5.2-0-g29dd3dc2
- docker-init:
-  Version:          0.19.0
-  GitCommit:        de40ad0
+<!-- VERIFY -->
 root@docker-29-9-2-debian-13-7:~# containerd --version
-containerd containerd v2.4.2 b7a25261e029d68978bbf290df0a62fc819b3c51
+<!-- VERIFY -->
 root@docker-29-9-2-debian-13-7:~# runc --version
-runc version 1.5.2
-commit: v1.5.2-0-g29dd3dc2
-spec: 1.3.0
-go: go1.27.3
-libseccomp: 2.6.0
+<!-- VERIFY -->
 root@docker-29-9-2-debian-13-7:~# cat /etc/os-release
-PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
-NAME="Debian GNU/Linux"
-VERSION_ID="13"
-VERSION="13 (trixie)"
-VERSION_CODENAME=trixie
-DEBIAN_VERSION_FULL=13.7
-ID=debian
-HOME_URL="https://www.debian.org/"
-SUPPORT_URL="https://www.debian.org/support"
-BUG_REPORT_URL="https://bugs.debian.org/"
+<!-- VERIFY -->
 root@docker-29-9-2-debian-13-7:~# uname -a
-Linux docker-29-9-2-debian-13-7 6.12.113+deb13-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.12.113-1 (2026-10-15) x86_64 GNU/Linux
+<!-- VERIFY -->
 ```
 
 ## build
@@ -123,5 +86,5 @@ make all ENV=docker/v29.9.2-debian-13.7
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/docker-v29.9.2-debian-13.7:ctr_v0.1.0
+FROM ghcr.io/ctrsploit/docker-v29.9.2-debian-13.7:ctr_v0.2.0
 ```

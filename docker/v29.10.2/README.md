@@ -2,8 +2,10 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/docker-v29.10.2:latest | points to `v0.1.0` |
+| dqd | ghcr.io/ctrsploit/docker-v29.10.2:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/docker-v29.10.2:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=ubuntu/26.04`) |
 | dqd | ghcr.io/ctrsploit/docker-v29.10.2:v0.1.0 | Docker 29.10.2 on Ubuntu 26.04 (resolute) |
+| ctr | ghcr.io/ctrsploit/docker-v29.10.2:ctr_v0.2.0 | v2-ready rootfs (`ubuntu-26.04:ctr_v0.2.0`) |
 | ctr | ghcr.io/ctrsploit/docker-v29.10.2:ctr_v0.1.0 | - |
 
 ## usage
@@ -64,57 +66,15 @@ For more examples and ideas, visit:
 
 ```shell
 root@docker-29-10-2:~# docker version
-Client: Docker Engine - Community
- Version:           29.10.2
- API version:       1.57
- Go version:        go1.27.5
- Git commit:        57d3ebd
- Built:             Thu Dec 10 20:26:27 2026
- OS/Arch:           linux/amd64
- Context:           default
-
-Server: Docker Engine - Community
- Engine:
-  Version:          29.10.2
-  API version:      1.57 (minimum version 1.40)
-  Go version:       go1.27.5
-  Git commit:       d47b472
-  Built:            Thu Dec 10 20:26:27 2026
-  OS/Arch:          linux/amd64
-  Experimental:     false
- containerd:
-  Version:          v2.4.3
-  GitCommit:        4c315d1b6e22360ebab31214e9e4302f503988df
- runc:
-  Version:          1.5.3
-  GitCommit:        v1.5.3-0-g46365c62
- docker-init:
-  Version:          0.19.0
-  GitCommit:        de40ad0
+<!-- VERIFY -->
 root@docker-29-10-2:~# containerd --version
-containerd containerd v2.4.3 4c315d1b6e22360ebab31214e9e4302f503988df
+<!-- VERIFY -->
 root@docker-29-10-2:~# runc --version
-runc version 1.5.3
-commit: v1.5.3-0-g46365c62
-spec: 1.3.0
-go: go1.27.5
-libseccomp: 2.6.0
+<!-- VERIFY -->
 root@docker-29-10-2:~# cat /etc/os-release
-PRETTY_NAME="Ubuntu 26.04.1 LTS"
-NAME="Ubuntu"
-VERSION_ID="26.04"
-VERSION="26.04.1 LTS (Resolute Raccoon)"
-VERSION_CODENAME=resolute
-ID=ubuntu
-ID_LIKE=debian
-HOME_URL="https://www.ubuntu.com/"
-SUPPORT_URL="https://help.ubuntu.com/"
-BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
-PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
-UBUNTU_CODENAME=resolute
-LOGO=ubuntu-logo
+<!-- VERIFY -->
 root@docker-29-10-2:~# uname -a
-Linux docker-29-10-2 7.0.0-48-generic #48-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 13:12:37 UTC 2026 x86_64 GNU/Linux
+<!-- VERIFY -->
 ```
 
 ## build
@@ -126,5 +86,5 @@ make all ENV=docker/v29.10.2
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/docker-v29.10.2:ctr_v0.1.0
+FROM ghcr.io/ctrsploit/docker-v29.10.2:ctr_v0.2.0
 ```

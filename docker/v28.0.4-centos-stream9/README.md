@@ -2,9 +2,11 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/docker-v28.0.4-centos-stream9:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/docker-v28.0.4-centos-stream9:latest | points to `v0.3.0` |
+| dqd | ghcr.io/ctrsploit/docker-v28.0.4-centos-stream9:v0.3.0 | Builder v2 + `dqd-agent` (standalone full-rootfs SELinux pre-labeling) |
 | dqd | ghcr.io/ctrsploit/docker-v28.0.4-centos-stream9:v0.2.0 | migrate from docker_archive |
 | dqd | ssst0n3/docker_archive:docker-v28.0.4-centos-stream9_v0.2.0 | - |
+| ctr | ghcr.io/ctrsploit/docker-v28.0.4-centos-stream9:ctr_v0.3.0 | v2-ready rootfs (`centos-stream9:ctr_v0.3.0`) |
 | ctr | ghcr.io/ctrsploit/docker-v28.0.4-centos-stream9:ctr_v0.2.0 | - |
 | ctr | ssst0n3/docker_archive:ctr_docker-v28.0.4-centos-stream9_v0.2.0 | - |
 
@@ -65,51 +67,12 @@ For more examples and ideas, visit:
 ### versions
 
 ```shell
-[root@docker-28-0-4-centos-stream9 ~]# docker version
-Client: Docker Engine - Community
- Version:           28.0.4
- API version:       1.48
- Go version:        go1.23.7
- Git commit:        b8034c0
- Built:             Tue Mar 25 15:08:34 2025
- OS/Arch:           linux/amd64
- Context:           default
-
-Server: Docker Engine - Community
- Engine:
-  Version:          28.0.4
-  API version:      1.48 (minimum version 1.24)
-  Go version:       go1.23.7
-  Git commit:       6430e49
-  Built:            Tue Mar 25 15:06:50 2025
-  OS/Arch:          linux/amd64
-  Experimental:     false
- containerd:
-  Version:          1.7.27
-  GitCommit:        05044ec0a9a75232cad458027ca83437aae3f4da
- runc:
-  Version:          1.2.5
-  GitCommit:        v1.2.5-0-g59923ef
- docker-init:
-  Version:          0.19.0
-  GitCommit:        de40ad0
-[root@docker-28-0-4-centos-stream9 ~]# cat /etc/os-release
-NAME="CentOS Stream"
-VERSION="9"
-ID="centos"
-ID_LIKE="rhel fedora"
-VERSION_ID="9"
-PLATFORM_ID="platform:el9"
-PRETTY_NAME="CentOS Stream 9"
-ANSI_COLOR="0;31"
-LOGO="fedora-logo-icon"
-CPE_NAME="cpe:/o:centos:centos:9"
-HOME_URL="https://centos.org/"
-BUG_REPORT_URL="https://issues.redhat.com/"
-REDHAT_SUPPORT_PRODUCT="Red Hat Enterprise Linux 9"
-REDHAT_SUPPORT_PRODUCT_VERSION="CentOS Stream"
-[root@docker-28-0-4-centos-stream9 ~]# uname -a
-Linux docker-28-0-4-centos-stream9 5.14.0-708.el9.x86_64 #1 SMP PREEMPT_DYNAMIC Wed May 20 09:11:55 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+root@docker-28-0-4-centos-stream9:~# docker version
+<!-- VERIFY -->
+root@docker-28-0-4-centos-stream9:~# cat /etc/os-release
+<!-- VERIFY -->
+root@docker-28-0-4-centos-stream9:~# uname -a
+<!-- VERIFY -->
 ```
 
 ## build
@@ -121,5 +84,5 @@ make all ENV=docker/v28.0.4-centos-stream9
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/docker-v28.0.4-centos-stream9:ctr_v0.2.0
+FROM ghcr.io/ctrsploit/docker-v28.0.4-centos-stream9:ctr_v0.3.0
 ```

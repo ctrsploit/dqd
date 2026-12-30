@@ -2,8 +2,10 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/docker-v29.5.0:latest | points to `v0.1.1` |
+| dqd | ghcr.io/ctrsploit/docker-v29.5.0:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/docker-v29.5.0:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=ubuntu/24.04`) |
 | dqd | ghcr.io/ctrsploit/docker-v29.5.0:v0.1.1 | - |
+| ctr | ghcr.io/ctrsploit/docker-v29.5.0:ctr_v0.2.0 | v2-ready rootfs (`ubuntu-24.04:ctr_v0.5.1`) |
 | ctr | ghcr.io/ctrsploit/docker-v29.5.0:ctr_v0.1.1 | - |
 | dqd | ghcr.io/ctrsploit/docker-v29.5.0:v0.1.0 | superseded: CI AppArmor workaround broke non-harbor builds |
 | ctr | ghcr.io/ctrsploit/docker-v29.5.0:ctr_v0.1.0 | not published (build failed) |
@@ -60,59 +62,19 @@ For more examples and ideas, visit:
  https://docs.docker.com/get-started/
 ```
 
+### versions
+
 ```shell
 root@docker-29-5-0:~# docker version
-Client: Docker Engine - Community
- Version:           29.5.0
- API version:       1.54
- Go version:        go1.26.3
- Git commit:        98f1464
- Built:             Thu May 14 14:40:04 2026
- OS/Arch:           linux/amd64
- Context:           default
-
-Server: Docker Engine - Community
- Engine:
-  Version:          29.5.0
-  API version:      1.54 (minimum version 1.40)
-  Go version:       go1.26.3
-  Git commit:       ff8d90a
-  Built:            Thu May 14 14:40:04 2026
-  OS/Arch:           linux/amd64
-  Experimental:     false
- containerd:
-  Version:          v2.2.3
-  GitCommit:        77c84241c7cbdd9b4eca2591793e3d4f4317c590
- runc:
-  Version:          1.3.5
-  GitCommit:        v1.3.5-0-g488fc13e
- docker-init:
-  Version:          0.19.0
-  GitCommit:        de40ad0
+<!-- VERIFY -->
 root@docker-29-5-0:~# containerd --version
-containerd containerd.io v2.2.3 77c84241c7cbdd9b4eca2591793e3d4f4317c590
+<!-- VERIFY -->
 root@docker-29-5-0:~# runc --version
-runc version 1.3.5
-commit: v1.3.5-0-g488fc13e
-spec: 1.2.1
-go: go1.25.9
-libseccomp: 2.5.5
+<!-- VERIFY -->
 root@docker-29-5-0:~# cat /etc/os-release
-PRETTY_NAME="Ubuntu 24.04.4 LTS"
-NAME="Ubuntu"
-VERSION_ID="24.04"
-VERSION="24.04.4 LTS (Noble Numbat)"
-VERSION_CODENAME=noble
-ID=ubuntu
-ID_LIKE=debian
-HOME_URL="https://www.ubuntu.com/"
-SUPPORT_URL="https://help.ubuntu.com/"
-BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
-PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
-UBUNTU_CODENAME=noble
-LOGO=ubuntu-logo
+<!-- VERIFY -->
 root@docker-29-5-0:~# uname -a
-Linux docker-29-5-0 6.8.0-138-generic #138-Ubuntu SMP PREEMPT_DYNAMIC Fri Jul 31 22:41:49 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+<!-- VERIFY -->
 ```
 
 ## build
@@ -124,5 +86,5 @@ make all ENV=docker/v29.5.0
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/docker-v29.5.0:ctr_v0.1.1
+FROM ghcr.io/ctrsploit/docker-v29.5.0:ctr_v0.2.0
 ```

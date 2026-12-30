@@ -8,7 +8,7 @@ ARG VERSION_CONTAINERD=1.7.27-3.1.el9
 ARG VERSION_BUILDX=0.22.0-1.el9
 ARG VERSION_COMPOSE=2.34.0-1.el9
 ARG VERSION_CENTOS=stream9
-ARG VERSION_IMAGE=0.2.0
+ARG VERSION_IMAGE=0.3.0
 
 # ================================
 # Internal Variables
@@ -35,7 +35,8 @@ RUN dnf -y install \
     containerd.io-${VERSION_CONTAINERD} \
     docker-buildx-plugin-${VERSION_BUILDX} \
     docker-compose-plugin-${VERSION_COMPOSE} && \
-    systemctl enable docker
+    systemctl enable docker && \
+    dnf clean all && rm -rf /var/cache/dnf/*
 
 # relabel to prevent SELinux issues
 RUN touch /.autorelabel
