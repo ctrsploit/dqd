@@ -20,11 +20,15 @@ FROM ${IMAGE_UBUNTU}
 ARG HOSTNAME
 ARG URL_ARTIFACT_RUNC
 ARG VERSION_KERNEL
-RUN apt update && \
-    DEBIAN_FRONTEND=noninteractive apt install -y --no-install-recommends \
-    busybox-static \
-    initramfs-tools \
-    linux-image-${VERSION_KERNEL}-generic && \
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        busybox-static \
+        ca-certificates \
+        iproute2 \
+        linux-image-${VERSION_KERNEL}-generic \
+        systemd \
+        systemd-sysv \
+        udev && \
     apt-get clean -y && \
     rm -rf /var/lib/apt/lists/*
 ADD ${URL_ARTIFACT_RUNC} /tmp/runc.amd64

@@ -47,6 +47,7 @@ SKIP_TOP_DIRS = {
 }
 
 EXEMPT_RE = re.compile(r"^\s*#\s*V1_LEGACY_OK\s*:\s*(.+?)\s*$")
+STANDALONE_ROOTFS_RE = re.compile(r"^\s*#\s*V2_STANDALONE_ROOTFS_OK\s*:\s*(.+?)\s*$")
 
 MANIFEST_ACCEPT = ", ".join(
     [
@@ -71,6 +72,19 @@ def parse_legacy_exemption(env_file: Path) -> Optional[str]:
         return None
     for raw in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
         m = EXEMPT_RE.match(raw)
+        if m:
+            reason = m.group(1).strip()
+            if reason:
+                return reason
+    return None
+
+
+def parse_standalone_rootfs_exemption(env_file: Path) -> Optional[str]:
+    """Return reason if .env contains '# V2_STANDALONE_ROOTFS_OK: <reason>'."""
+    if not env_file.is_file():
+        return None
+    for raw in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = STANDALONE_ROOTFS_RE.match(raw)
         if m:
             reason = m.group(1).strip()
             if reason:
@@ -123,6 +137,7 @@ def discover_envs(repo_root: Path) -> List[Dict[str, Any]]:
                 in ("1", "true"),
                 "mode": env.get("V2_MODE", "").strip(),
                 "legacy_exemption": parse_legacy_exemption(env_path),
+                "standalone_rootfs_exemption": parse_standalone_rootfs_exemption(env_path),
                 "has_compose": (Path(root) / "docker-compose.yml").is_file(),
             }
         )
@@ -699,11 +714,13 @@ def check_parent_env_config(
         rec["builder"] == "v2"
         and rec["mode"] != "kernel"
         and not rec["parent_env"]
+        and not rec["standalone_rootfs_exemption"]
         and df_v2_parents
     ):
         issues.append(
             f"{norm} has BUILDER=v2 and Dockerfile references in-repo v2 env(s) "
-            f"{', '.join(df_v2_parents)}, but V2_PARENT_ENV is not set in {norm}/.env"
+            f"{', '.join(df_v2_parents)}, but V2_PARENT_ENV is not set in {norm}/.env "
+            f"(add '# V2_STANDALONE_ROOTFS_OK: <reason>' if standalone rootfs is intentional)"
         )
 
     referenced_parents = [

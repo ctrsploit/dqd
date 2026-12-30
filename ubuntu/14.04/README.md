@@ -2,11 +2,13 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/ubuntu-14.04:latest | points to `v0.2.0` |
-| dqd | ghcr.io/ctrsploit/ubuntu-14.04:v0.2.0 | migrate from docker_archive |
+| dqd | ghcr.io/ctrsploit/ubuntu-14.04:latest | points to `v0.3.0` |
+| dqd | ghcr.io/ctrsploit/ubuntu-14.04:v0.3.0 | Builder v2 + `dqd-agent` (3.x legacy kernel + Upstart) |
+| dqd | ghcr.io/ctrsploit/ubuntu-14.04:v0.2.0 | migrate from docker_archive (v1) |
 | dqd | ssst0n3/docker_archive:ubuntu-14.04_v0.2.0 | - |
 | dqd | ssst0n3/docker_archive:ubuntu-14.04_v0.1.0 | - |
-| ctr | ghcr.io/ctrsploit/ubuntu-14.04:ctr_v0.2.0 | - |
+| ctr | ghcr.io/ctrsploit/ubuntu-14.04:ctr_v0.3.0 | v2-ready rootfs (kernel + upstart + ssh) |
+| ctr | ghcr.io/ctrsploit/ubuntu-14.04:ctr_v0.2.0 | v1 rootfs |
 | ctr | ssst0n3/docker_archive:ctr_ubuntu-14.04_v0.2.0 | - |
 | ctr | ssst0n3/docker_archive:ctr_ubuntu-14.04_v0.1.0 | - |
 
@@ -29,19 +31,13 @@ $ docker compose -f docker-compose.yml -f docker-compose.kvm.yml up -d
 $ ./ssh
 ```
 
+### versions
+
 ```shell
 root@ubuntu14-04:~# uname -a
-Linux ubuntu14-04 3.13.0-170-generic #220-Ubuntu SMP Thu May 9 12:40:49 UTC 2019 x86_64 x86_64 x86_64 GNU/Linux
+<!-- VERIFY -->
 root@ubuntu14-04:~# cat /etc/os-release
-NAME="Ubuntu"
-VERSION="14.04.6 LTS, Trusty Tahr"
-ID=ubuntu
-ID_LIKE=debian
-PRETTY_NAME="Ubuntu 14.04.6 LTS"
-VERSION_ID="14.04"
-HOME_URL="http://www.ubuntu.com/"
-SUPPORT_URL="http://help.ubuntu.com/"
-BUG_REPORT_URL="http://bugs.launchpad.net/ubuntu/"
+<!-- VERIFY -->
 ```
 
 ## build
@@ -53,5 +49,5 @@ make all ENV=ubuntu/14.04
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/ubuntu-14.04:ctr_v0.2.0
+FROM ghcr.io/ctrsploit/ubuntu-14.04:ctr_v0.3.0
 ```

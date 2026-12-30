@@ -2,7 +2,10 @@
 
 | type | image | note |
 | ---- | ----- | ---- |
-| ctr | ghcr.io/ctrsploit/nvidia-driver-580.105.08:ctr_v0.1.0 | Ubuntu 24.04 + kernel 6.8.0-101-generic + unmodified open kernel modules |
+| dqd | ghcr.io/ctrsploit/nvidia-driver-580.105.08:latest | points to `v0.2.0` (Builder v2 bundle preserving `6.8.0-101-generic`, `.ko`, and headers) |
+| dqd | ghcr.io/ctrsploit/nvidia-driver-580.105.08:v0.2.0 | Builder v2 + `dqd-agent` (`6.8.0-101-generic` + open modules + headers) |
+| ctr | ghcr.io/ctrsploit/nvidia-driver-580.105.08:ctr_v0.2.0 | Ubuntu 24.04 (`ctr_v0.5.1`) + kernel `6.8.0-101-generic` + unmodified open kernel modules |
+| ctr | ghcr.io/ctrsploit/nvidia-driver-580.105.08:ctr_v0.1.0 | v1 component image (Ubuntu 24.04 `ctr_v0.4.0`) |
 
 Component image for GPU-less NVIDIA driver labs. It carries the real, unmodified
 open kernel modules built from NVIDIA's official package against a pinned Ubuntu
@@ -62,11 +65,11 @@ Component identity is pinned by the package sha256 in `SOURCES.md` plus the
 ## build
 
 ```shell
-make ctr ENV=nvidia-driver/580.105.08
+make all ENV=nvidia-driver/580.105.08
 ```
 
 ### for developers
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/nvidia-driver-580.105.08:ctr_v0.1.0
+FROM ghcr.io/ctrsploit/nvidia-driver-580.105.08:ctr_v0.2.0
 ```
