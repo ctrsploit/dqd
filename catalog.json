@@ -10109,9 +10109,9 @@
     {
       "path": "vul/cve-2026-52910-fix",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2026-52910-fix:v0.1.1",
+      "image": "ghcr.io/ctrsploit/cve-2026-52910-fix:v0.1.2",
       "env_image": "cve-2026-52910-fix",
-      "env_version": "v0.1.1",
+      "env_version": "v0.1.2",
       "ports": [
         "52911:22"
       ],
@@ -10124,14 +10124,14 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:f66b1ff49f9d7c6c3dc15f4eb24bb71563d1c5f5506e79c598596bede06d3c7b"
+      "compose_hash": "sha256:d2d2a8c910c5700c59ff10c2656be94e5fd5bc7e828f14ec38887424f296ca8f"
     },
     {
       "path": "vul/cve-2026-52910",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2026-52910:v0.1.1",
+      "image": "ghcr.io/ctrsploit/cve-2026-52910:v0.1.2",
       "env_image": "cve-2026-52910",
-      "env_version": "v0.1.1",
+      "env_version": "v0.1.2",
       "ports": [
         "52910:22"
       ],
@@ -10144,7 +10144,7 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:04b31874858a25385737dc6be9cc84cc00ebc2a7dba1d37a81c37d24e101c5c4"
+      "compose_hash": "sha256:bd6110e92fc985d9229d474929003752f1ef05f971bc366a6579afc7c4e90728"
     },
     {
       "path": "vul/cve-2026-53488-fix",
@@ -10499,27 +10499,27 @@
     {
       "path": "kernel/debian-12/6.1.0-50",
       "name": "debian-12/6.1.0-50",
-      "image": "ghcr.io/ctrsploit/kernel-debian-12-6.1.0-50:v0.1.0",
+      "image": "ghcr.io/ctrsploit/kernel-debian-12-6.1.0-50:v0.1.1",
       "env_image": "kernel-debian-12-6.1.0-50",
-      "env_version": "v0.1.0",
+      "env_version": "v0.1.1",
       "mode": "kernel",
       "builder_version": 2
     },
     {
       "path": "kernel/ubuntu-24.04/6.8.0-142",
       "name": "ubuntu-24.04/6.8.0-142",
-      "image": "ghcr.io/ctrsploit/kernel-ubuntu-24.04-6.8.0-142:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kernel-ubuntu-24.04-6.8.0-142:v0.2.1",
       "env_image": "kernel-ubuntu-24.04-6.8.0-142",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "mode": "kernel",
       "builder_version": 2
     },
     {
       "path": "kernel/ubuntu-24.04/6.8.0-146",
       "name": "ubuntu-24.04/6.8.0-146",
-      "image": "ghcr.io/ctrsploit/kernel-ubuntu-24.04-6.8.0-146:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kernel-ubuntu-24.04-6.8.0-146:v0.2.1",
       "env_image": "kernel-ubuntu-24.04-6.8.0-146",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "mode": "kernel",
       "builder_version": 2
     }
