@@ -24,8 +24,8 @@ RUN dnf -y install \
 
 FROM podman AS rootless
 ARG HOSTNAME
-# Enable writing /proc/[pid]/uid_map and /proc/[pid]/gid_map for rootless podman.
-RUN chmod 4755 /usr/bin/newuidmap /usr/bin/newgidmap
+# CentOS Stream 9 ships newuidmap/newgidmap with 0755 + cap_setuid=ep/cap_setgid=ep
+# (preserved by Builder v2 xattrs); avoid chmod 4755 which creates a setuid+fcaps conflict.
 RUN useradd -m -U -d /home/user -s /bin/bash user
 RUN mkdir -p /var/lib/systemd/linger && \
     touch /var/lib/systemd/linger/user && \

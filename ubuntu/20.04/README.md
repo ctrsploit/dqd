@@ -2,7 +2,8 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/ubuntu-20.04:latest | points to `v0.4.0` |
+| dqd | ghcr.io/ctrsploit/ubuntu-20.04:latest | points to `v0.4.1` |
+| dqd | ghcr.io/ctrsploit/ubuntu-20.04:v0.4.1 | Builder v2 rebuild (`dqd-builder:ctr_v2.1.2`, auto-selects built-in `squashfs`, reusing `ctr_v0.4.0`) |
 | dqd | ghcr.io/ctrsploit/ubuntu-20.04:v0.4.0 | Builder v2 + `dqd-agent` (`linux-image-virtual` + `systemd`) |
 | dqd | ghcr.io/ctrsploit/ubuntu-20.04:v0.3.0 | migrate from docker_archive (v1) |
 | dqd | ssst0n3/docker_archive:ubuntu-20.04_v0.2.0 | install the built-in ssh key |

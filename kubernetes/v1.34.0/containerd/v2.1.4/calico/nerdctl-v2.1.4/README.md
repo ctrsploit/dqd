@@ -2,10 +2,12 @@
 
 | type | image | note |
 | ---- | ----- | ---- |
-| dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico_nerdctl-v2.1.4:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico_nerdctl-v2.1.4:latest | points to `v0.2.1` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico_nerdctl-v2.1.4:v0.2.1 | Rebased onto `calico:ctr_v0.2.1` (fixes missing `udev`) + `dqd-builder:ctr_v2.1.2` seeded ext4 fix |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico_nerdctl-v2.1.4:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=kubernetes/v1.34.0/containerd/v2.1.4/calico/default`) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico_nerdctl-v2.1.4:v0.1.0 | migrate from docker_archive |
 | dqd | ssst0n3/docker_archive:kubernetes-v1.34.0-calico_nerdctl-v2.1.4_v0.1.0 | source |
+| ctr | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico_nerdctl-v2.1.4:ctr_v0.2.1 | v2-ready rootfs (`kubernetes-v1.34.0_containerd-v2.1.4_calico:ctr_v0.2.1`) |
 | ctr | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico_nerdctl-v2.1.4:ctr_v0.2.0 | v2-ready rootfs (`kubernetes-v1.34.0_containerd-v2.1.4_calico:ctr_v0.2.0`) |
 | ctr | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico_nerdctl-v2.1.4:ctr_v0.1.0 | - |
 | ctr | ssst0n3/docker_archive:ctr_kubernetes-v1.34.0-calico_nerdctl-v2.1.4_v0.1.0 | source |
@@ -126,7 +128,7 @@ make all ENV=kubernetes/v1.34.0/containerd/v2.1.4/calico/nerdctl-v2.1.4
 
 ```dockerfile
 # syntax=docker/dockerfile:1-labs
-FROM ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico:ctr_v0.2.0
+FROM ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico:ctr_v0.2.1
 ...
 ADD https://github.com/containerd/nerdctl/releases/download/v2.1.4/nerdctl-2.1.4-linux-amd64.tar.gz /tmp/nerdctl.tar.gz
 RUN tar Cxzvvf /usr/local/bin /tmp/nerdctl.tar.gz && rm /tmp/nerdctl.tar.gz

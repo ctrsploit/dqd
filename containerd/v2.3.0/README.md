@@ -2,9 +2,11 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/containerd-v2.3.0:latest | points to `v0.3.0` |
+| dqd | ghcr.io/ctrsploit/containerd-v2.3.0:latest | points to `v0.3.1` |
+| dqd | ghcr.io/ctrsploit/containerd-v2.3.0:v0.3.1 | Install `erofs-utils` (`mkfs.erofs`, fixes containerd #13346 transfer/CRI plugin load failure) |
 | dqd | ghcr.io/ctrsploit/containerd-v2.3.0:v0.3.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=runc/v1.4.2`) |
 | dqd | ghcr.io/ctrsploit/containerd-v2.3.0:v0.2.0 | - |
+| ctr | ghcr.io/ctrsploit/containerd-v2.3.0:ctr_v0.3.1 | v2-ready rootfs (`runc-v1.4.2:ctr_v0.2.0`, with `erofs-utils`) |
 | ctr | ghcr.io/ctrsploit/containerd-v2.3.0:ctr_v0.3.0 | v2-ready rootfs (`runc-v1.4.2:ctr_v0.2.0`) |
 | ctr | ghcr.io/ctrsploit/containerd-v2.3.0:ctr_v0.2.0 | - |
 
@@ -60,5 +62,5 @@ make all ENV=containerd/v2.3.0
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/containerd-v2.3.0:ctr_v0.3.0
+FROM ghcr.io/ctrsploit/containerd-v2.3.0:ctr_v0.3.1
 ```

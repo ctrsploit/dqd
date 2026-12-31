@@ -2,14 +2,20 @@
 
 | type | image | note |
 | ---- | ----- | ---- |
-| dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0-master:latest | point to v0.1.2 |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0-master:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0-master:v0.2.0 | Rebased onto `base:ctr_v0.2.0` / `calico:ctr_v0.2.1` (fixes missing `udev`) + `dqd-builder:ctr_v2.1.2` seeded ext4 fix |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0-master:v0.1.3 | Builder v2 (`base:ctr_v0.1.0`, missing `udev`) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0-master:v0.1.2 | runtime fixes: hosts mapping + kube-proxy configmap server |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0-master:v0.1.1 | first CI-built image (v0.1.0 never published: CI healthz probe bug) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0-master:v0.1.0 | migrate from docker_archive |
-| dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0-worker:latest | point to v0.1.2 |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0-worker:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0-worker:v0.2.0 | Rebased onto `base:ctr_v0.2.0` (fixes missing `udev`) + `dqd-builder:ctr_v2.1.2` seeded ext4 fix |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0-worker:v0.1.3 | Builder v2 (`base:ctr_v0.1.0`, missing `udev`) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0-worker:v0.1.2 | runtime fixes: hosts mapping + kube-proxy configmap server |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0-worker:v0.1.1 | first CI-built image (v0.1.0 never published: CI healthz probe bug) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0-worker:v0.1.0 | migrate from docker_archive |
+| ctr | ghcr.io/ctrsploit/kubernetes-v1.34.0-master:ctr_v0.2.0 | v2-ready rootfs (`kubernetes-v1.34.0_containerd-v2.1.4_calico:ctr_v0.2.1`) |
+| ctr | ghcr.io/ctrsploit/kubernetes-v1.34.0-worker:ctr_v0.2.0 | v2-ready rootfs (`kubernetes-v1.34.0_containerd-v2.1.4_base:ctr_v0.2.0`) |
 | ctr | ghcr.io/ctrsploit/kubernetes-v1.34.0-master:ctr_v0.1.2 | - |
 | ctr | ghcr.io/ctrsploit/kubernetes-v1.34.0-worker:ctr_v0.1.2 | - |
 
@@ -135,7 +141,7 @@ make all ENV=kubernetes/v1.34.0/containerd/v2.1.4/cluster/worker
 
 ```dockerfile
 # syntax=docker/dockerfile:1-labs
-FROM ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico:ctr_v0.1.0
+FROM ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico:ctr_v0.2.1
 ...
 RUN --security=insecure ["/sbin/init", "--log-target=kmsg"]
 ```
@@ -144,7 +150,7 @@ RUN --security=insecure ["/sbin/init", "--log-target=kmsg"]
 
 ```dockerfile
 # syntax=docker/dockerfile:1-labs
-FROM ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_base:ctr_v0.1.0
+FROM ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_base:ctr_v0.2.0
 ...
 RUN --security=insecure ["/sbin/init", "--log-target=kmsg"]
 ```

@@ -2,7 +2,8 @@
 
 | type | image | note |
 | ---- | ----- | ---- |
-| dqd | ghcr.io/ctrsploit/kubernetes-v1.35.0_containerd-v2.2.0_calico_nerdctl-v2.2.0:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.35.0_containerd-v2.2.0_calico_nerdctl-v2.2.0:latest | points to `v0.2.1` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.35.0_containerd-v2.2.0_calico_nerdctl-v2.2.0:v0.2.1 | Builder v2 rebuild (`dqd-builder:ctr_v2.1.2`, fixed seeded ext4 + `/var/lib/buildkit`, reusing `ctr_v0.2.0`) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.35.0_containerd-v2.2.0_calico_nerdctl-v2.2.0:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=kubernetes/v1.35.0/containerd/v2.2.0/calico/default`) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.35.0_containerd-v2.2.0_calico_nerdctl-v2.2.0:v0.1.0 | migrate from docker_archive |
 | dqd | ssst0n3/docker_archive:kubernetes-v1.35.0-calico_nerdctl-v2.2.0_v0.1.0 | source |

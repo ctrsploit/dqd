@@ -14,7 +14,7 @@ ARG VERSION_CNI_PLUGINS=1.7.1
 ARG VERSION_CONTAINERD_FUSE_OVERLAYFS=2.1.6
 # https://helm.sh/docs/topics/version_skew/
 ARG VERSION_HELM=3.19.0
-ARG VERSION_IMAGE_CONTAINERD=0.2.0
+ARG VERSION_IMAGE_CONTAINERD=0.3.0
 
 # ================================
 # Internal Variables

@@ -21,6 +21,10 @@ FROM ${BASE_IMAGE}
 ARG HOSTNAME
 ARG URL_ARTIFACT_CONTAINERD
 ARG URL_ARTIFACT_SYSTEMD
+# install erofs-utils (fixes containerd v2.3.0 #13346 missing mkfs.erofs breaking transfer/CRI plugins)
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends erofs-utils && \
+    rm -rf /var/lib/apt/lists/*
 # install containerd
 ADD ${URL_ARTIFACT_CONTAINERD} /tmp/containerd.tar.gz
 RUN tar Cxzvf /usr/local /tmp/containerd.tar.gz \

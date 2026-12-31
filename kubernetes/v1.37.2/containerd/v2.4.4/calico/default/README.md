@@ -2,7 +2,8 @@
 
 | type | image | note |
 | ---- | ----- | ---- |
-| dqd | ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.4_calico:latest | point to v0.1.0 |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.4_calico:latest | point to v0.1.1 |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.4_calico:v0.1.1 | Builder v2 rebuild (`dqd-builder:ctr_v2.1.2`, fixed seeded ext4 + `/var/lib/buildkit`, reusing `ctr_v0.1.0`) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.4_calico:v0.1.0 | builder v2 layered, dqd-agent; calico v3.32.2 |
 | ctr | ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.4_calico:ctr_v0.1.0 | - |
 
