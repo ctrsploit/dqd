@@ -1,5 +1,5 @@
 {
-  "commit": "c5a7358b28b83438f0f8d49f0c446a508ded0c92",
+  "commit": "360dd1b04ecc2f50f7427ecb4ffc38b7256c0c67",
   "envs": [
     {
       "path": "bubblewrap/v0.13.1",
@@ -1724,9 +1724,9 @@
     {
       "path": "containerd/v2.3.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/containerd-v2.3.0:v0.3.0",
+      "image": "ghcr.io/ctrsploit/containerd-v2.3.0:v0.3.1",
       "env_image": "containerd-v2.3.0",
-      "env_version": "v0.3.0",
+      "env_version": "v0.3.1",
       "ports": [
         "23300:22"
       ],
@@ -1739,7 +1739,7 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:15e6c99fc738d6f5c96f3c88d2716e15ac2124de8be953d1d3a4535f04c83608"
+      "compose_hash": "sha256:3f833846caac2a51110725e702b303df5df0c33e2f22d71921be8c4d35dcc9a6"
     },
     {
       "path": "containerd/v2.3.1",
@@ -5365,20 +5365,20 @@
       "path": "kubernetes/v1.34.0/containerd/v2.1.4/base",
       "has_compose": false,
       "env_image": "kubernetes-v1.34.0_containerd-v2.1.4_base",
-      "env_version": "v0.1.1",
+      "env_version": "v0.2.0",
       "ssh_user": "root",
       "ssh_password": "root",
       "project": "base",
       "skip_ssh_config": true,
       "builder_version": 2,
-      "compose_hash": "sha256:3a73a9d7bffd568fb7e78e8b2885bf7404a4082bbfe5b9e3839e2be54b14c37a"
+      "compose_hash": "sha256:bef6eac1a6e3cde57c88b03c0ea6f00984718ee0540f25f5eeaf0ab980cbba40"
     },
     {
       "path": "kubernetes/v1.34.0/containerd/v2.1.4/calico/default",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico:v0.2.1",
       "env_image": "kubernetes-v1.34.0_containerd-v2.1.4_calico",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "13402:22",
         "13403:6443"
@@ -5392,14 +5392,14 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:76e76a9ca6d20eee9388805e6ba180c1ccfeb3aaff115333a55cf00401aea984"
+      "compose_hash": "sha256:d6f33bfac297b5bb6110a702a50d04552c7408504a58a7f8105654c3af4d814b"
     },
     {
       "path": "kubernetes/v1.34.0/containerd/v2.1.4/calico/nerdctl-v2.1.4",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico_nerdctl-v2.1.4:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico_nerdctl-v2.1.4:v0.2.1",
       "env_image": "kubernetes-v1.34.0_containerd-v2.1.4_calico_nerdctl-v2.1.4",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "13408:22",
         "13409:6443"
@@ -5413,7 +5413,7 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:ccf80a7aed2795054d3b6f722b8968107665466fefe06d71172448ac69ab69f9"
+      "compose_hash": "sha256:4e8f11ca354a01657d6955867069b978e1f91489bc1c053068fb1b3c70b48e45"
     },
     {
       "path": "kubernetes/v1.34.0/containerd/v2.1.4/cluster",
@@ -5437,9 +5437,9 @@
     {
       "path": "kubernetes/v1.34.0/containerd/v2.1.4/cluster/master",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.34.0-master:v0.1.3",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.34.0-master:v0.2.0",
       "env_image": "kubernetes-v1.34.0-master",
-      "env_version": "v0.1.3",
+      "env_version": "v0.2.0",
       "ports": [
         "13404:22",
         "13405:6443"
@@ -5454,14 +5454,14 @@
       ],
       "cluster": "kubernetes/v1.34.0/containerd/v2.1.4/cluster",
       "builder_version": 2,
-      "compose_hash": "sha256:d7f5b61ad25477ad829348691f3c3fbbf9b33c3f6d215fc1424a54c95ff141fb"
+      "compose_hash": "sha256:ec9503292595ea8c3a6a6a0309aee396d608001d4daea18549da01b3bbf64706"
     },
     {
       "path": "kubernetes/v1.34.0/containerd/v2.1.4/cluster/worker",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.34.0-worker:v0.1.3",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.34.0-worker:v0.2.0",
       "env_image": "kubernetes-v1.34.0-worker",
-      "env_version": "v0.1.3",
+      "env_version": "v0.2.0",
       "ports": [
         "13406:22",
         "13407:6443"
@@ -5476,14 +5476,14 @@
       ],
       "cluster": "kubernetes/v1.34.0/containerd/v2.1.4/cluster",
       "builder_version": 2,
-      "compose_hash": "sha256:b283d9fab88c2a548b268f4a922f6ee9c085ec947e83519575202201c3965e43"
+      "compose_hash": "sha256:976093917789e0d5f9dc66f855972e3ce22f9eada921c8ca213eaca8e508978e"
     },
     {
       "path": "kubernetes/v1.34.0/containerd/v2.1.4/init",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_init:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_init:v0.2.1",
       "env_image": "kubernetes-v1.34.0_containerd-v2.1.4_init",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "13400:22",
         "13401:6443"
@@ -5497,26 +5497,26 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:18818c1e3097f052c134de51f97b4b4ce0308ada5a1daa214a58a27b536bc6a4"
+      "compose_hash": "sha256:16732f379f65bb89af39b73d81e07ecb3961c6e92c7078467aec824ec39c78a6"
     },
     {
       "path": "kubernetes/v1.35.0/containerd/v2.2.0/base",
       "has_compose": false,
       "env_image": "kubernetes-v1.35.0_containerd-v2.2.0_base",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ssh_user": "root",
       "ssh_password": "root",
       "project": "base",
       "skip_ssh_config": true,
       "builder_version": 2,
-      "compose_hash": "sha256:222cfc61b76cbf0fc560cbf54f43adf940690fafe76d9a06898249d65fd71273"
+      "compose_hash": "sha256:378b30aeaef2e27ac2cfae3a65490667f5184330ed38fe44a915fac1de66dff5"
     },
     {
       "path": "kubernetes/v1.35.0/containerd/v2.2.0/calico/default",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.35.0_containerd-v2.2.0_calico:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.35.0_containerd-v2.2.0_calico:v0.2.1",
       "env_image": "kubernetes-v1.35.0_containerd-v2.2.0_calico",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "13502:22",
         "13503:6443"
@@ -5530,14 +5530,14 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:f1acad4d2ba4c0e78f073cedd9c6156ec2a33a83465e426703a7718a98d6f157"
+      "compose_hash": "sha256:1c1e0ac8b03ead62649525edc7f57457f73c003fbb7281a93c15a6dfffc169de"
     },
     {
       "path": "kubernetes/v1.35.0/containerd/v2.2.0/calico/nerdctl-v2.2.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.35.0_containerd-v2.2.0_calico_nerdctl-v2.2.0:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.35.0_containerd-v2.2.0_calico_nerdctl-v2.2.0:v0.2.1",
       "env_image": "kubernetes-v1.35.0_containerd-v2.2.0_calico_nerdctl-v2.2.0",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "13504:22",
         "13505:6443"
@@ -5551,14 +5551,14 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:d950005a67fa7b2c9a47bf25155b5e85079d299da85a5a5e1af61c38c2dbe3bf"
+      "compose_hash": "sha256:0906ee31a7cd28f32ff310bb910aa07a4f53f242c00109579b6a5118cdcda4af"
     },
     {
       "path": "kubernetes/v1.35.0/containerd/v2.2.0/init",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.35.0_containerd-v2.2.0_init:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.35.0_containerd-v2.2.0_init:v0.2.1",
       "env_image": "kubernetes-v1.35.0_containerd-v2.2.0_init",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "13500:22",
         "13501:6443"
@@ -5572,26 +5572,26 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:64d7eb273fe75ded7a1b4ddaa0b775b7455f92f45074e2e0d71e1340ea575a30"
+      "compose_hash": "sha256:4d67b42fd204d82baa5bfec0f2de8338610f12d65ab19e8f6d4d104acd7abaae"
     },
     {
       "path": "kubernetes/v1.35.1/containerd/v2.2.1/base",
       "has_compose": false,
       "env_image": "kubernetes-v1.35.1_containerd-v2.2.1_base",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ssh_user": "root",
       "ssh_password": "root",
       "project": "base",
       "skip_ssh_config": true,
       "builder_version": 2,
-      "compose_hash": "sha256:c0beed45b4a6df233d70c11a579f89e45d58419eb1698ae16c77acf613e21bf3"
+      "compose_hash": "sha256:cb7c5b6770ab5dd67767a52aad7354b8b825bf976cbd50b0a997a10ff22df734"
     },
     {
       "path": "kubernetes/v1.35.1/containerd/v2.2.1/calico/debug",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.35.1_containerd-v2.2.1_calico_debug:v0.3.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.35.1_containerd-v2.2.1_calico_debug:v0.3.1",
       "env_image": "kubernetes-v1.35.1_containerd-v2.2.1_calico_debug",
-      "env_version": "v0.3.0",
+      "env_version": "v0.3.1",
       "ports": [
         "13514:22",
         "13515:6443",
@@ -5607,14 +5607,14 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:b9837eab13734e4a305a99fcbca3b74d17b7ebdd23dee8a2699b59cbe5f75a34"
+      "compose_hash": "sha256:f1d211d34e4a6e52c767129aa5f14c8b678b4f801e37b6f4887539f64918c7e6"
     },
     {
       "path": "kubernetes/v1.35.1/containerd/v2.2.1/calico/default",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.35.1_containerd-v2.2.1_calico:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.35.1_containerd-v2.2.1_calico:v0.2.1",
       "env_image": "kubernetes-v1.35.1_containerd-v2.2.1_calico",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "13512:22",
         "13513:6443"
@@ -5628,14 +5628,14 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:5907506f376a557f908a0f0d4b09d247f19fd8daba664905552b086fdb39738f"
+      "compose_hash": "sha256:833090493d75ebcefcc2b40912479f356f793e7fcb82362b9fb5bf97edacf070"
     },
     {
       "path": "kubernetes/v1.35.1/containerd/v2.2.1/init",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.35.1_containerd-v2.2.1_init:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.35.1_containerd-v2.2.1_init:v0.2.1",
       "env_image": "kubernetes-v1.35.1_containerd-v2.2.1_init",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "13510:22",
         "13511:6443"
@@ -5649,26 +5649,26 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:5e230b16a32b175e96a341f4b199a1a903226e1cd1df40f7a6f492ae45472525"
+      "compose_hash": "sha256:86c8308fa06705dbb203b87d194162fa3cded26912d1817745a8005feb4e2393"
     },
     {
       "path": "kubernetes/v1.36.2/containerd/v2.3.0/base",
       "has_compose": false,
       "env_image": "kubernetes-v1.36.2_containerd-v2.3.0_base",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ssh_user": "root",
       "ssh_password": "root",
       "project": "base",
       "skip_ssh_config": true,
       "builder_version": 2,
-      "compose_hash": "sha256:96488cfdbf25f5f968f6eb8d066191bb69faaa5e0705658b4f1ae599038e7447"
+      "compose_hash": "sha256:9877a102d062c7e54b2b39403a6a21e2ef46ea4f322a3f5a2ce39e0701bc91aa"
     },
     {
       "path": "kubernetes/v1.36.2/containerd/v2.3.0/calico/default",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_calico:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_calico:v0.2.1",
       "env_image": "kubernetes-v1.36.2_containerd-v2.3.0_calico",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "13622:22",
         "13623:6443"
@@ -5682,14 +5682,14 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:e77413adc4093f0ab71edd55d17f77aa005b67e0877c0890a55f60fa2a7e8171"
+      "compose_hash": "sha256:7402468331afe8ca053cdab6100cf089c246c238687493e5e87dc3bc170b7fff"
     },
     {
       "path": "kubernetes/v1.36.2/containerd/v2.3.0/init",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_init:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_init:v0.2.1",
       "env_image": "kubernetes-v1.36.2_containerd-v2.3.0_init",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "13620:22",
         "13621:6443"
@@ -5703,26 +5703,26 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:f780aa245eeda4697252e23ef40b788545f5efa289f46990ff9943bcf673a938"
+      "compose_hash": "sha256:226bd34609669e64601ef80ab9c89b56bb7635a9114ad4a2f83ec72af9728627"
     },
     {
       "path": "kubernetes/v1.36.4/containerd/v2.3.1/base",
       "has_compose": false,
       "env_image": "kubernetes-v1.36.4_containerd-v2.3.1_base",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ssh_user": "root",
       "ssh_password": "root",
       "project": "base",
       "skip_ssh_config": true,
       "builder_version": 2,
-      "compose_hash": "sha256:591fe8d17e1ea6dd1051e5144846f5e8086cb5ec22d4172b2aeba427839d11e4"
+      "compose_hash": "sha256:0a1fec6a93083d58ad05f39b47244211e32a9e556224d9ad8c921cd79dc8f9aa"
     },
     {
       "path": "kubernetes/v1.36.4/containerd/v2.3.1/calico/default",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.1_calico:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.1_calico:v0.2.1",
       "env_image": "kubernetes-v1.36.4_containerd-v2.3.1_calico",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "13642:22",
         "13643:6443"
@@ -5736,14 +5736,14 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:613013a39c7103c7a7c9ddd4771a4a2fa969926685b14c9ae522bc99ebfdb218"
+      "compose_hash": "sha256:e7013d6aeb63929d76e1737a1148ef2a2762350e3d497ed4b613c583235d18a0"
     },
     {
       "path": "kubernetes/v1.36.4/containerd/v2.3.1/init",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.1_init:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.1_init:v0.2.1",
       "env_image": "kubernetes-v1.36.4_containerd-v2.3.1_init",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "13640:22",
         "13641:6443"
@@ -5757,26 +5757,26 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:82239b55a2a05c64d225bb9140ef54e51193fb8ecd92fd9cdf33b562599a505b"
+      "compose_hash": "sha256:1063c318b8d1dbdd1c9b50b0e27ef7ef6222f3871d927e6966b62cd26f312ca1"
     },
     {
       "path": "kubernetes/v1.36.4/containerd/v2.3.2/base",
       "has_compose": false,
       "env_image": "kubernetes-v1.36.4_containerd-v2.3.2_base",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ssh_user": "root",
       "ssh_password": "root",
       "project": "base",
       "skip_ssh_config": true,
       "builder_version": 2,
-      "compose_hash": "sha256:a2e815f21ec0978ff6bd5ea0c6c81602d59dbe3d0d352452ec7eabc1670eded6"
+      "compose_hash": "sha256:36f048134b13e16bc681bf745e301049fe2c69b39e2c51a31873eb5ade510bb3"
     },
     {
       "path": "kubernetes/v1.36.4/containerd/v2.3.2/calico/default",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_calico:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_calico:v0.2.1",
       "env_image": "kubernetes-v1.36.4_containerd-v2.3.2_calico",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "62728:22",
         "62729:6443"
@@ -5790,14 +5790,14 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:e1640744537fef22492dfae8b888394a30a1f1d26597e292b75c2cd207d89682"
+      "compose_hash": "sha256:6be573fca7708c79bd34cb8224a4692a0135f9d27c8fbc50e3d7d575b3df27a4"
     },
     {
       "path": "kubernetes/v1.36.4/containerd/v2.3.2/init",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:v0.2.1",
       "env_image": "kubernetes-v1.36.4_containerd-v2.3.2_init",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "62726:22",
         "62727:6443"
@@ -5811,26 +5811,26 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:83ad2ce6ca559f88220c8aaa52000f67c9c21d9c652b976ae633b611e38118e1"
+      "compose_hash": "sha256:ba827c9dc36f8fe8cbc21c6c55ad6f40664a6cadc6c15e4c56363b2dd816dae5"
     },
     {
       "path": "kubernetes/v1.37.2/containerd/v2.4.1/base",
       "has_compose": false,
       "env_image": "kubernetes-v1.37.2_containerd-v2.4.1_base",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ssh_user": "root",
       "ssh_password": "root",
       "project": "base",
       "skip_ssh_config": true,
       "builder_version": 2,
-      "compose_hash": "sha256:161c3b66ccd9cafd4ab922d46a91cbc482abfbbfb64ee80bf9c592759a6e6f16"
+      "compose_hash": "sha256:9d920ced89fa8bfad7c01b51be2e5d61a1f34fe179316056afa2f68ee739a6d6"
     },
     {
       "path": "kubernetes/v1.37.2/containerd/v2.4.1/calico/default",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.1_calico:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.1_calico:v0.2.1",
       "env_image": "kubernetes-v1.37.2_containerd-v2.4.1_calico",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "13722:22",
         "13723:6443"
@@ -5844,14 +5844,14 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:e08ebcff03940fe451d05059ee3a9e19547c317215b80558f882f07c0bf66931"
+      "compose_hash": "sha256:c2b45cee9fcf9e10e9eae3972f45f0e0fcf949d70e9ecdb8dae4395485face52"
     },
     {
       "path": "kubernetes/v1.37.2/containerd/v2.4.1/init",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.1_init:v0.2.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.1_init:v0.2.1",
       "env_image": "kubernetes-v1.37.2_containerd-v2.4.1_init",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "13720:22",
         "13721:6443"
@@ -5865,26 +5865,26 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:134985299397f0a7d2271f65b07961faaedb82a29f75a4fc392d309add6d62ef"
+      "compose_hash": "sha256:3031605b5ef05d1f5cf107962c4b8b3dee4afffb10ce67737c8c09788b9d61ef"
     },
     {
       "path": "kubernetes/v1.37.2/containerd/v2.4.4/base",
       "has_compose": false,
       "env_image": "kubernetes-v1.37.2_containerd-v2.4.4_base",
-      "env_version": "v0.1.0",
+      "env_version": "v0.1.1",
       "ssh_user": "root",
       "ssh_password": "root",
       "project": "base",
       "skip_ssh_config": true,
       "builder_version": 2,
-      "compose_hash": "sha256:dbf5eabb36b1ba76aad199c3f8d5307211ce238b27cd95eddd42d751a56f0033"
+      "compose_hash": "sha256:3bb31562e2a3b8b89b84d0c0641adf41280e988cf7f6cb2a414d9e89338754c8"
     },
     {
       "path": "kubernetes/v1.37.2/containerd/v2.4.4/calico/default",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.4_calico:v0.1.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.4_calico:v0.1.1",
       "env_image": "kubernetes-v1.37.2_containerd-v2.4.4_calico",
-      "env_version": "v0.1.0",
+      "env_version": "v0.1.1",
       "ports": [
         "13726:22",
         "13727:6443"
@@ -5898,14 +5898,14 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:cf10bfea57ee77a58bc83b6aa8009faecf2210e1249adaa83cad50e0bc66b802"
+      "compose_hash": "sha256:0021ffa20e4e1cac58debb67259c92671bb6c3abc4184186911b8672b9a26734"
     },
     {
       "path": "kubernetes/v1.37.2/containerd/v2.4.4/init",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.4_init:v0.1.0",
+      "image": "ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.4_init:v0.1.1",
       "env_image": "kubernetes-v1.37.2_containerd-v2.4.4_init",
-      "env_version": "v0.1.0",
+      "env_version": "v0.1.1",
       "ports": [
         "13724:22",
         "13725:6443"
@@ -5919,7 +5919,7 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:39b6bc106fbf8805b26fda53238127dc85fe3d5cea93387f75ab4946ce821781"
+      "compose_hash": "sha256:f4dbb36142a223122f4092cccc348946f820f0bc4993797f8d90c10a9e6d0013"
     },
     {
       "path": "nerdctl/v0.10.0",
@@ -7199,9 +7199,9 @@
     {
       "path": "podman/v5.5.1",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/podman-v5.5.1:v0.2.0",
+      "image": "ghcr.io/ctrsploit/podman-v5.5.1:v0.2.1",
       "env_image": "podman-v5.5.1",
-      "env_version": "v0.2.0",
+      "env_version": "v0.2.1",
       "ports": [
         "55100:22"
       ],
@@ -7214,7 +7214,7 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:61169ca3338d5002ddc9194474940a104164fc4427db2f000c93962a50fe08f4"
+      "compose_hash": "sha256:92dd4271673abff1414fe7a2b509bc0db5b7c8965e5653b80cc585fc2c5a0c3d"
     },
     {
       "path": "podman/v6.1.4-runc-v1.5.2",
@@ -9002,9 +9002,9 @@
     {
       "path": "ubuntu/12.04",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/ubuntu-12.04:v0.3.0",
+      "image": "ghcr.io/ctrsploit/ubuntu-12.04:v0.3.1",
       "env_image": "ubuntu-12.04",
-      "env_version": "v0.3.0",
+      "env_version": "v0.3.1",
       "ports": [
         "12040:22"
       ],
@@ -9017,14 +9017,14 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:e311ef86d5a72695fe950dfd046a5ba56254301e611fd35a664d497832a78445"
+      "compose_hash": "sha256:c4de02cb2f9026b9afaafaeb187719f33280bc54d6d2a9bedb1cd222ad546379"
     },
     {
       "path": "ubuntu/14.04",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/ubuntu-14.04:v0.3.0",
+      "image": "ghcr.io/ctrsploit/ubuntu-14.04:v0.3.1",
       "env_image": "ubuntu-14.04",
-      "env_version": "v0.3.0",
+      "env_version": "v0.3.1",
       "ports": [
         "14040:22"
       ],
@@ -9037,7 +9037,7 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:b33f24e7a57a7614839262eb8214a844857c32348097961c303b3ef23fa48f05"
+      "compose_hash": "sha256:b14635342488c6da77ae798c24a6f49936bf2556f9f16b5d2a96303662757501"
     },
     {
       "path": "ubuntu/16.04",
@@ -9081,9 +9081,9 @@
     {
       "path": "ubuntu/20.04",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/ubuntu-20.04:v0.4.0",
+      "image": "ghcr.io/ctrsploit/ubuntu-20.04:v0.4.1",
       "env_image": "ubuntu-20.04",
-      "env_version": "v0.4.0",
+      "env_version": "v0.4.1",
       "ports": [
         "20040:22"
       ],
@@ -9096,7 +9096,7 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:e8241eb558728bbfa990ae7a73be18bbecfed17b540602dfc91819f2ec2dd412"
+      "compose_hash": "sha256:cfdd359a53796698c4d9d05986e39c62094362cb9394e6c8417f2e8e0e65b267"
     },
     {
       "path": "ubuntu/22.04-dbg",

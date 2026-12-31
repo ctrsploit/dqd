@@ -2,7 +2,8 @@
 
 | type | image | note |
 | ---- | ----- | ---- |
-| dqd | ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:latest | points to `v0.2.1` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:v0.2.1 | Builder v2 rebuild (`dqd-builder:ctr_v2.1.2`, fixed seeded ext4 + `/var/lib/buildkit`, reusing `ctr_v0.2.0`) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=kubernetes/v1.36.4/containerd/v2.3.2/base`) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:v0.1.2 | - |
 | ctr | ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:ctr_v0.2.0 | v2-ready rootfs (`kubernetes-v1.36.4_containerd-v2.3.2_base:ctr_v0.2.0`) |

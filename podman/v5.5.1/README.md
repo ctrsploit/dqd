@@ -2,10 +2,12 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/podman-v5.5.1:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/podman-v5.5.1:latest | points to `v0.2.1` |
+| dqd | ghcr.io/ctrsploit/podman-v5.5.1:v0.2.1 | Fix rootless `newuidmap`/`newgidmap` setuid+fcaps conflict (drop `chmod 4755`, keep CentOS 9 native fcaps) |
 | dqd | ghcr.io/ctrsploit/podman-v5.5.1:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=centos/stream9`) |
 | dqd | ghcr.io/ctrsploit/podman-v5.5.1:v0.1.0 | migrate from docker_archive |
 | dqd | ssst0n3/docker_archive:podman-v5.5.1_v0.1.0 | - |
+| ctr | ghcr.io/ctrsploit/podman-v5.5.1:ctr_v0.2.1 | v2-ready rootfs (`centos-stream9:ctr_v0.3.0`, native `newuidmap`/`newgidmap` fcaps) |
 | ctr | ghcr.io/ctrsploit/podman-v5.5.1:ctr_v0.2.0 | v2-ready rootfs (`centos-stream9:ctr_v0.3.0`) |
 | ctr | ghcr.io/ctrsploit/podman-v5.5.1:ctr_v0.1.0 | - |
 | ctr | ssst0n3/docker_archive:ctr_podman-v5.5.1_v0.1.0 | - |
@@ -82,5 +84,5 @@ make all ENV=podman/v5.5.1
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/podman-v5.5.1:ctr_v0.2.0
+FROM ghcr.io/ctrsploit/podman-v5.5.1:ctr_v0.2.1
 ```

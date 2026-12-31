@@ -2,7 +2,8 @@
 
 | type | image | note |
 | ---- | ----- | ---- |
-| dqd | ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.1_calico:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.1_calico:latest | points to `v0.2.1` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.1_calico:v0.2.1 | Builder v2 rebuild (`dqd-builder:ctr_v2.1.2`, fixed seeded ext4 + `/var/lib/buildkit`, reusing `ctr_v0.2.0`) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.1_calico:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=kubernetes/v1.37.2/containerd/v2.4.1/init`) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.1_calico:v0.1.0 | calico v3.32.2, CRDs from crd.projectcalico.org.v1 applied before tigera-operator |
 | ctr | ghcr.io/ctrsploit/kubernetes-v1.37.2_containerd-v2.4.1_calico:ctr_v0.2.0 | v2-ready rootfs (`kubernetes-v1.37.2_containerd-v2.4.1_init:ctr_v0.2.0`) |

@@ -2,7 +2,8 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/ubuntu-12.04:latest | points to `v0.3.0` |
+| dqd | ghcr.io/ctrsploit/ubuntu-12.04:latest | points to `v0.3.1` |
+| dqd | ghcr.io/ctrsploit/ubuntu-12.04:v0.3.1 | Builder v2 rebuild (`dqd-builder:ctr_v2.1.2`, fixed `single_ext4` 0-byte extents, reusing `ctr_v0.3.0`) |
 | dqd | ghcr.io/ctrsploit/ubuntu-12.04:v0.3.0 | Builder v2 + `dqd-agent` (3.x legacy kernel + Upstart + ECDSA) |
 | dqd | ghcr.io/ctrsploit/ubuntu-12.04:v0.2.0 | migrate from docker_archive (v1) |
 | dqd | ssst0n3/docker_archive:ubuntu-12.04_v0.2.0 | install the built-in ssh key |

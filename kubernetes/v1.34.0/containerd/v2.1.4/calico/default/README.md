@@ -2,9 +2,11 @@
 
 | type | image | note |
 | ---- | ----- | ---- |
-| dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico:latest | points to `v0.2.1` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico:v0.2.1 | Rebased onto `init:ctr_v0.2.1` (fixes missing `udev`) + `dqd-builder:ctr_v2.1.2` seeded ext4 fix |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=kubernetes/v1.34.0/containerd/v2.1.4/init`) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico:v0.1.0 | - |
+| ctr | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico:ctr_v0.2.1 | v2-ready rootfs (`kubernetes-v1.34.0_containerd-v2.1.4_init:ctr_v0.2.1`) |
 | ctr | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico:ctr_v0.2.0 | v2-ready rootfs (`kubernetes-v1.34.0_containerd-v2.1.4_init:ctr_v0.2.0`) |
 | ctr | ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_calico:ctr_v0.1.0 | - |
 
@@ -88,7 +90,7 @@ make all ENV=kubernetes/v1.34.0/containerd/v2.1.4/calico/default
 
 ```dockerfile
 # syntax=docker/dockerfile:1-labs
-FROM ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_init:ctr_v0.2.0
+FROM ghcr.io/ctrsploit/kubernetes-v1.34.0_containerd-v2.1.4_init:ctr_v0.2.1
 ...
 RUN --security=insecure ["/bin/sh", "-c", "cat /dev/kmsg 2>/dev/null & exec /sbin/init --log-target=kmsg"]
 ```

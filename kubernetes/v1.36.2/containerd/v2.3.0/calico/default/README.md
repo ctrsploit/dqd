@@ -2,10 +2,12 @@
 
 | type | image | note |
 | ---- | ----- | ---- |
-| dqd | ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_calico:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_calico:latest | points to `v0.2.1` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_calico:v0.2.1 | Rebuilt onto `init:ctr_v0.2.1` (`erofs-utils`) + `dqd-builder:ctr_v2.1.2` seeded ext4 + `/var/lib/buildkit` fix |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_calico:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=kubernetes/v1.36.2/containerd/v2.3.0/init`) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_calico:v0.1.1 | apply CRDs from crd.projectcalico.org.v1 before installing tigera-operator (fixes v3.32.1 silent install failure) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_calico:v0.1.0 | calico v3.32.1 CRDs not installed; tigera-operator never came up |
+| ctr | ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_calico:ctr_v0.2.1 | v2-ready rootfs (`kubernetes-v1.36.2_containerd-v2.3.0_init:ctr_v0.2.1`) |
 | ctr | ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_calico:ctr_v0.2.0 | v2-ready rootfs (`kubernetes-v1.36.2_containerd-v2.3.0_init:ctr_v0.2.0`) |
 | ctr | ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_calico:ctr_v0.1.1 | - |
 
@@ -88,7 +90,7 @@ make all ENV=kubernetes/v1.36.2/containerd/v2.3.0/calico/default
 
 ```dockerfile
 # syntax=docker/dockerfile:1-labs
-FROM ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_calico:ctr_v0.2.0
+FROM ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_calico:ctr_v0.2.1
 ...
 RUN --security=insecure ["/bin/sh", "-c", "cat /dev/kmsg 2>/dev/null & exec /sbin/init --log-target=kmsg"]
 ```

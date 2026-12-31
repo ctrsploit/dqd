@@ -7,7 +7,7 @@ ARG VERSION_K8S=1.34.0
 ARG VERSION_CONTAINERD=2.1.4
 # k8s version: https://github.com/kubernetes-sigs/kind/blob/v0.28.0/pkg/apis/config/defaults/image.go#L21
 ARG VERSION_KIND=0.28.0
-ARG VERSION_IMAGE=0.1.0
+ARG VERSION_IMAGE=0.2.0
 
 # ============================================================================
 # Internal variables
