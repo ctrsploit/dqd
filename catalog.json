@@ -328,9 +328,9 @@
     {
       "path": "buildkit/v0.21.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/buildkit-v0.21.0:v0.1.0",
+      "image": "ghcr.io/ctrsploit/buildkit-v0.21.0:v0.2.0",
       "env_image": "buildkit-v0.21.0",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "21022:22"
       ],
@@ -342,14 +342,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:095d040e73dd689a24a60494b5e51e1ca8bcd9ca55445d8e3c08c92ee2f67be1"
+      "builder_version": 2,
+      "compose_hash": "sha256:13063d7de02723d95ab5fb9b95667f90edfe196e25357c494254437e74829931"
     },
     {
       "path": "buildkit/v0.21.1",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/buildkit-v0.21.1:v0.1.0",
+      "image": "ghcr.io/ctrsploit/buildkit-v0.21.1:v0.2.0",
       "env_image": "buildkit-v0.21.1",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "21109:22"
       ],
@@ -361,7 +362,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:7806efe4702483a0169efa4804c4d6c31f04f34128c7b43600f8d52e1500f0f9"
+      "builder_version": 2,
+      "compose_hash": "sha256:8368472cc903873a38b3ac476411b446c3ad319e3619d8de443327825b413c11"
     },
     {
       "path": "buildkit/v0.3.0",
@@ -385,9 +387,9 @@
     {
       "path": "buildkit/v0.33.0",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/buildkit-v0.33.0:v0.1.0",
+      "image": "ghcr.io/ctrsploit/buildkit-v0.33.0:v0.2.0",
       "env_image": "buildkit-v0.33.0",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "33000:22"
       ],
@@ -399,14 +401,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:70f1ca8c431fdcce91756d9df285f114c7578124d5f67ed5fe1f709ec917f3c6"
+      "builder_version": 2,
+      "compose_hash": "sha256:f4d3659d5eb931c70a558112347067a93b9d3c683dd27a861e4bb9bfdfc0d7c7"
     },
     {
       "path": "buildkit/v0.34.1",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/buildkit-v0.34.1:v0.1.0",
+      "image": "ghcr.io/ctrsploit/buildkit-v0.34.1:v0.2.0",
       "env_image": "buildkit-v0.34.1",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "34100:22"
       ],
@@ -418,7 +421,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:4121ea5123402f50b19f9729c835574423e7e9e80364f0344b4d4b29305f33f6"
+      "builder_version": 2,
+      "compose_hash": "sha256:e8ce722fa87cfdc797a4f4a3900f231f6e9230a6796ec9f591e42fc1a40bf28b"
     },
     {
       "path": "buildkit/v0.4.0",
@@ -6506,9 +6510,9 @@
     {
       "path": "nerdctl/v2.1.1",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/nerdctl-v2.1.1:v0.1.0",
+      "image": "ghcr.io/ctrsploit/nerdctl-v2.1.1:v0.2.0",
       "env_image": "nerdctl-v2.1.1",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "21101:22"
       ],
@@ -6520,14 +6524,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:ac7f5f1997d42b55d77cad5da905b5861cfd00bbacf93cb18c0b9061eb7c1126"
+      "builder_version": 2,
+      "compose_hash": "sha256:58291d98724a7c44ade10076d716a65476bffacfe3114f332be0003708292b36"
     },
     {
       "path": "nerdctl/v2.1.2-apparmor",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/nerdctl-v2.1.2-apparmor:v0.1.0",
+      "image": "ghcr.io/ctrsploit/nerdctl-v2.1.2-apparmor:v0.2.0",
       "env_image": "nerdctl-v2.1.2-apparmor",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "21201:22"
       ],
@@ -6539,14 +6544,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:b60ca5fb2d5e44d4d7ec32e1afd7a7c9584d57fe3a1572b751688d07df4f94e3"
+      "builder_version": 2,
+      "compose_hash": "sha256:45c29086a45c09299e4dc7fb49dd2035367becb1774d8c6eac0a268653116805"
     },
     {
       "path": "nerdctl/v2.1.2",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/nerdctl-v2.1.2:v0.1.0",
+      "image": "ghcr.io/ctrsploit/nerdctl-v2.1.2:v0.2.0",
       "env_image": "nerdctl-v2.1.2",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "21200:22"
       ],
@@ -6558,7 +6564,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:d74ca69b6c542b91f410f9915116366bf1c15fa9fbf502fc9029edec6f4e8cf9"
+      "builder_version": 2,
+      "compose_hash": "sha256:af4f30429a8867d686df619961404bae48807450a193629a1010cb033523839a"
     },
     {
       "path": "nvidia-container-toolkit/v1.10.0",
@@ -7168,9 +7175,9 @@
     {
       "path": "podman/v5.5.1",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/podman-v5.5.1:v0.1.0",
+      "image": "ghcr.io/ctrsploit/podman-v5.5.1:v0.2.0",
       "env_image": "podman-v5.5.1",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "55100:22"
       ],
@@ -7182,14 +7189,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:ae0fb08f4671f5cebc50fecf1d342ca9be2cb9fdca044ec30142be878442cbdb"
+      "builder_version": 2,
+      "compose_hash": "sha256:61169ca3338d5002ddc9194474940a104164fc4427db2f000c93962a50fe08f4"
     },
     {
       "path": "podman/v6.1.4-runc-v1.5.2",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/podman-v6.1.4-runc-v1.5.2:v0.1.1",
+      "image": "ghcr.io/ctrsploit/podman-v6.1.4-runc-v1.5.2:v0.2.0",
       "env_image": "podman-v6.1.4-runc-v1.5.2",
-      "env_version": "v0.1.1",
+      "env_version": "v0.2.0",
       "ports": [
         "61401:22"
       ],
@@ -7201,14 +7209,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:7c385b2e66f8ea9aae08b11c614169972e4d3013807aab878bdd13c44b339908"
+      "builder_version": 2,
+      "compose_hash": "sha256:27e59e4982d594a3dd5ddd6f87eebb12e6313e4bee7981c0da2307c1532520f1"
     },
     {
       "path": "podman/v6.1.4",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/podman-v6.1.4:v0.1.0",
+      "image": "ghcr.io/ctrsploit/podman-v6.1.4:v0.2.0",
       "env_image": "podman-v6.1.4",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "61400:22"
       ],
@@ -7220,14 +7229,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:79efff41091a9e1d83c00705677b7a6fc7e02abd8c6906928d440ddbc2bcc637"
+      "builder_version": 2,
+      "compose_hash": "sha256:a5c501bb0852cb3aaad523428a2980b7c6d4fabdcff647458a57f183e5c0e7d4"
     },
     {
       "path": "podman/v6.2.1",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/podman-v6.2.1:v0.1.0",
+      "image": "ghcr.io/ctrsploit/podman-v6.2.1:v0.2.0",
       "env_image": "podman-v6.2.1",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "62100:22"
       ],
@@ -7239,7 +7249,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:025f18b690e010b3238681f353756318a9e732dfb11fa98a633f0f45522fc3c3"
+      "builder_version": 2,
+      "compose_hash": "sha256:757cee6e5a16aae022dca2daa05d4133c2d95d22720caf7c9bbce965334551f7"
     },
     {
       "path": "runc/centos-stream9-v1.2.0-selinux",
@@ -8667,9 +8678,9 @@
     {
       "path": "runc/v1.2.6",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/runc-v1.2.6:v0.1.0",
+      "image": "ghcr.io/ctrsploit/runc-v1.2.6:v0.2.0",
       "env_image": "runc-v1.2.6",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "12600:22"
       ],
@@ -8681,7 +8692,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:bfb64d7327e7efe68306e69a28e8322ef55a0a357ac8d6bd92c7fc5422ce9c33"
+      "builder_version": 2,
+      "compose_hash": "sha256:91b9b273cd602fafe81d3b1fe70643734a17bb075bd649581016d2aeb2271ba1"
     },
     {
       "path": "runc/v1.3.0-rc.1-criu",

@@ -4,7 +4,7 @@
 ARG HOSTNAME=podman-6-2-1
 ARG VERSION_PODMAN=6.2.1
 ARG VERSION_FEDORA=45
-ARG VERSION_IMAGE=0.1.0
+ARG VERSION_IMAGE=0.2.0
 
 # ================================
 # Internal Variables
@@ -26,7 +26,7 @@ FROM ${BASE_IMAGE} AS podman
 ARG VERSION_PODMAN
 RUN dnf -y install \
     podman-${VERSION_PODMAN} && \
-    dnf clean all
+    dnf clean all && rm -rf /var/cache/dnf/*
 
 FROM podman AS rootless
 ARG HOSTNAME

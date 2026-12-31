@@ -3,7 +3,7 @@
 # ================================
 ARG HOSTNAME=nerdctl-2-1-2-apparmor
 ARG VERSION_NERDCTL=2.1.2
-ARG VERSION_IMAGE_NERDCTL=0.1.0
+ARG VERSION_IMAGE_NERDCTL=0.2.0
 
 # ================================
 # Internal Variables

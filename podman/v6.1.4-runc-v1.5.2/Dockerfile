@@ -3,7 +3,7 @@
 # ================================
 ARG HOSTNAME=podman-6-1-4-runc-v1-5-2
 ARG VERSION_RUNC=1.5.2
-ARG VERSION_IMAGE=0.1.0
+ARG VERSION_IMAGE=0.2.0
 
 # ================================
 # Internal Variables

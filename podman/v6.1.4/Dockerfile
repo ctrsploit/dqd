@@ -5,7 +5,7 @@ ARG HOSTNAME=podman-6-1-4
 ARG VERSION_PODMAN=6.1.4
 ARG VERSION_PODMAN_STACK=6.1.3
 ARG VERSION_FEDORA=45
-ARG VERSION_IMAGE=0.1.0
+ARG VERSION_IMAGE=0.2.0
 ARG VERSION_GO=1.26-bookworm
 
 # ================================
@@ -49,7 +49,7 @@ FROM ${BASE_IMAGE} AS stack
 ARG VERSION_PODMAN_STACK
 RUN dnf -y install \
     podman-${VERSION_PODMAN_STACK} && \
-    dnf clean all
+    dnf clean all && rm -rf /var/cache/dnf/*
 
 FROM stack AS rootless
 ARG HOSTNAME

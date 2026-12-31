@@ -1,6 +1,6 @@
 services:
   vm:
-    image: ghcr.io/ctrsploit/nerdctl-v2.1.2-apparmor:v0.1.0
+    image: ghcr.io/ctrsploit/nerdctl-v2.1.2-apparmor:v0.2.0
     ports:
         - "21201:22"
     tty: true
