@@ -2,7 +2,7 @@
 ARG VERSION_NERDCTL=2.2.0
 # https://github.com/containerd/nerdctl/blob/v2.2.0/Dockerfile#L25
 ARG VERSION_BUILDKIT=0.25.2
-ARG VERSION_IMAGE=0.1.0
+ARG VERSION_IMAGE=0.2.0
 ARG BASE_IMAGE=ghcr.io/ctrsploit/kubernetes-v1.35.0_containerd-v2.2.0_calico
 ARG URL_ARTIFACT_NERDCTL=https://github.com/containerd/nerdctl/releases/download/v${VERSION_NERDCTL}/nerdctl-${VERSION_NERDCTL}-linux-amd64.tar.gz
 ARG URL_ARTIFACT_BUILDKIT=https://github.com/moby/buildkit/releases/download/v${VERSION_BUILDKIT}/buildkit-v${VERSION_BUILDKIT}.linux-amd64.tar.gz

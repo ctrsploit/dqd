@@ -5,7 +5,7 @@
 # ============================================================================
 ARG VERSION_K8S=1.35.1
 ARG VERSION_CONTAINERD=2.2.1
-ARG VERSION_IMAGE=0.1.0
+ARG VERSION_IMAGE=0.2.0
 
 # ============================================================================
 # Internal variables
@@ -45,12 +45,13 @@ RUN --mount=type=cache,id=kubernetes-v1.35.1_containerd-v2.2.1-snapshots,target=
 # skip overlayfs whiteout files (c 0,0)
 RUN --mount=type=cache,id=kubernetes-v1.35.1_containerd-v2.2.1-snapshots,target=/trick \
     # all these files are safe to delete, list each file path here for more clear
-    rm /trick/snapshots/*/work/work/#* && \
+    rm -f /trick/snapshots/*/work/work/#* && \
     # use tar to preserve file capabilities
-    tar -C /trick -cf - . | tar -C /var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/ -xf -
+    tar --xattrs --xattrs-include='*' -C /trick -cf - . | tar --xattrs --xattrs-include='*' -C /var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/ -xf -
 
 FROM kube_init AS final
 RUN mkdir -p /root/.kube && \
     cp /etc/kubernetes/admin.conf /root/.kube/config && \
+    systemctl disable init.service && \
     rm /usr/lib/systemd/system/init.service /init.sh && \
     systemctl enable hosts.service

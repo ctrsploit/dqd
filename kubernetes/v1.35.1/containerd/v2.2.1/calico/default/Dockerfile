@@ -5,7 +5,7 @@
 # ============================================================================
 ARG VERSION_K8S=1.35.1
 ARG VERSION_CONTAINERD=2.2.1
-ARG VERSION_IMAGE=0.1.0
+ARG VERSION_IMAGE=0.2.0
 
 # ============================================================================
 # Internal variables
@@ -27,13 +27,14 @@ RUN --mount=type=cache,id=kubernetes-v1.35.1-containerd-v2.2.1-snapshots,target=
 # install calico
 RUN --mount=type=cache,id=kubernetes-v1.35.1-containerd-v2.2.1-snapshots,target=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs \
     --security=insecure \
-    ["/bin/sh", "-c", "cat /dev/kmsg 2>/dev/null & exec /sbin/init --log-target=kmsg"]
+    ["/bin/sh", "-c", "cd /sys/fs/cgroup && mkdir -p init.scope && echo $$ > init.scope/cgroup.procs && echo '+cpu +cpuset +memory +pids' > cgroup.subtree_control || true; cat /dev/kmsg 2>/dev/null & exec /sbin/init --log-target=kmsg"]
 # copy snapshots from cache
 RUN --mount=type=cache,id=kubernetes-v1.35.1-containerd-v2.2.1-snapshots,target=/trick \
     # all these files are safe to delete, list each file path here for more clear
-    rm /trick/snapshots/*/work/work/#* && \
+    rm -f /trick/snapshots/*/work/work/#* && \
     # use tar to preserve file capabilities
-    tar -C /trick -cf - . | tar -C /var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/ -xf -
+    tar --xattrs --xattrs-include='*' -C /trick -cf - . | tar --xattrs --xattrs-include='*' -C /var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/ -xf -
 
 FROM calico AS final
-RUN rm /usr/lib/systemd/system/init.service /init.sh
+RUN systemctl disable init.service && \
+    rm /usr/lib/systemd/system/init.service /init.sh

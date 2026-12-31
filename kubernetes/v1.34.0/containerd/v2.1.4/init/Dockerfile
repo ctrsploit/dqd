@@ -41,5 +41,6 @@ RUN --security=insecure ["/bin/sh", "-c", "cat /dev/kmsg 2>/dev/null & exec /sbi
 FROM kube_init AS final
 RUN mkdir -p /root/.kube && \
     cp /etc/kubernetes/admin.conf /root/.kube/config && \
+    systemctl disable init.service && \
     rm /usr/lib/systemd/system/init.service /init.sh && \
     systemctl enable setup-hosts.service
