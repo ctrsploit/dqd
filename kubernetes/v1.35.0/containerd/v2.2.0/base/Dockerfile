@@ -13,7 +13,7 @@ ARG VERSION_CNI_PLUGINS=1.8.0
 # https://github.com/helm/helm/releases
 # There's no helm support for k8s v1.35.0, just use the latest version of helm is v4.0.4 when this Dockerfile is created
 ARG VERSION_HELM=4.0.4
-ARG VERSION_IMAGE_CONTAINERD=0.2.0
+ARG VERSION_IMAGE_CONTAINERD=0.3.0
 
 # ================================
 # Internal Variables

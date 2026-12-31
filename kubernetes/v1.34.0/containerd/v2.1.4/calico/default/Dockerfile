@@ -5,7 +5,7 @@
 # ============================================================================
 ARG VERSION_K8S=1.34.0
 ARG VERSION_CONTAINERD=2.1.4
-ARG VERSION_IMAGE=0.1.0
+ARG VERSION_IMAGE=0.2.0
 
 # ============================================================================
 # Internal variables
@@ -21,7 +21,8 @@ RUN systemctl enable init.service
 # so the Calico install runs directly under /sbin/init without the snapshot cache trick used by
 # overlayfs-based bases (v1.32.x / v1.35.x).
 FROM pre AS calico
-RUN --security=insecure ["/bin/sh", "-c", "cat /dev/kmsg 2>/dev/null & exec /sbin/init --log-target=kmsg"]
+RUN --security=insecure ["/bin/sh", "-c", "cd /sys/fs/cgroup && mkdir -p init.scope && echo $$ > init.scope/cgroup.procs && echo '+cpu +cpuset +memory +pids' > cgroup.subtree_control || true; cat /dev/kmsg 2>/dev/null & exec /sbin/init --log-target=kmsg"]
 
 FROM calico AS final
-RUN rm /usr/lib/systemd/system/init.service /init.sh
+RUN systemctl disable init.service && \
+    rm /usr/lib/systemd/system/init.service /init.sh
