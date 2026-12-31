@@ -9,7 +9,7 @@ ARG VERSION_CONTAINERD=2.1.0
 ARG VERSION_BUILDKIT=0.21.1
 # https://github.com/containerd/nerdctl/blob/v2.1.1/Dockerfile#L22
 ARG VERSION_CNI=1.7.1
-ARG VERSION_IMAGE_CONTAINERD=0.1.0
+ARG VERSION_IMAGE_CONTAINERD=0.2.0
 
 # ================================
 # Internal Variables

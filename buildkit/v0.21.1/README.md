@@ -2,9 +2,11 @@
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/buildkit-v0.21.1:latest | points to `v0.1.0` |
+| dqd | ghcr.io/ctrsploit/buildkit-v0.21.1:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/buildkit-v0.21.1:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=runc/v1.2.6`) |
 | dqd | ghcr.io/ctrsploit/buildkit-v0.21.1:v0.1.0 | migrate from docker_archive |
 | dqd | ssst0n3/docker_archive:buildkit-v0.21.1_v0.1.0 | - |
+| ctr | ghcr.io/ctrsploit/buildkit-v0.21.1:ctr_v0.2.0 | v2-ready rootfs (`runc-v1.2.6:ctr_v0.2.0`) |
 | ctr | ghcr.io/ctrsploit/buildkit-v0.21.1:ctr_v0.1.0 | - |
 | ctr | ssst0n3/docker_archive:ctr_buildkit-v0.21.1_v0.1.0 | - |
 
@@ -93,29 +95,13 @@ root@buildkit-0-21-1:~# buildctl build --frontend=dockerfile.v0 --local context=
 
 ```shell
 root@buildkit-0-21-1:~# buildkitd --version
-buildkitd github.com/moby/buildkit v0.21.1 66735c67040bc80e6ed104f451683e094030a4e1
+<!-- VERIFY -->
 root@buildkit-0-21-1:~# runc --version
-runc version 1.2.6
-commit: v1.2.6-0-ge89a2992
-spec: 1.2.0
-go: go1.23.7
-libseccomp: 2.5.5
+<!-- VERIFY -->
 root@buildkit-0-21-1:~# cat /etc/os-release
-PRETTY_NAME="Ubuntu 24.04.4 LTS"
-NAME="Ubuntu"
-VERSION_ID="24.04"
-VERSION="24.04.4 LTS (Noble Numbat)"
-VERSION_CODENAME=noble
-ID=ubuntu
-ID_LIKE=debian
-HOME_URL="https://www.ubuntu.com/"
-SUPPORT_URL="https://help.ubuntu.com/"
-BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
-PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
-UBUNTU_CODENAME=noble
-LOGO=ubuntu-logo
+<!-- VERIFY -->
 root@buildkit-0-21-1:~# uname -a
-Linux buildkit-0-21-1 6.8.0-117-generic #117-Ubuntu SMP PREEMPT_DYNAMIC Tue May  5 19:26:24 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+<!-- VERIFY -->
 ```
 
 ## build
@@ -127,5 +113,5 @@ make all ENV=buildkit/v0.21.1
 for developers:
 
 ```dockerfile
-FROM ghcr.io/ctrsploit/buildkit-v0.21.1:ctr_v0.1.0
+FROM ghcr.io/ctrsploit/buildkit-v0.21.1:ctr_v0.2.0
 ```

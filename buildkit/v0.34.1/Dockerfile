@@ -6,7 +6,7 @@ ARG VERSION_BUILDKIT=0.34.1
 # https://github.com/moby/buildkit/blob/v0.34.1/Dockerfile#L3
 ARG VERSION_RUNC=1.5.2
 ARG IMAGE_RUNC=ghcr.io/ctrsploit/runc-v${VERSION_RUNC}
-ARG VERSION_IMAGE=0.1.0
+ARG VERSION_IMAGE=0.2.1
 
 # ================================
 # Internal Variables
