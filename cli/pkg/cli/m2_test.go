@@ -445,3 +445,41 @@ func TestKernelListCatalogAndEnvListIsolation(t *testing.T) {
 		t.Fatalf("kernel pull --remote under --no-update: err=%v, want --no-update error", err)
 	}
 }
+
+func TestFindExtractedKernelBundleDir(t *testing.T) {
+	// Legacy v0.2.0 flat layout: /dqd/kernel/kernel-meta.json
+	flatDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(flatDir, "kernel-meta.json"), []byte(`{"version":"6.8.0-142-generic"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := findExtractedKernelBundleDir(flatDir)
+	if err != nil {
+		t.Fatalf("flat layout failed: %v", err)
+	}
+	if got != flatDir {
+		t.Fatalf("flat layout = %q, want %q", got, flatDir)
+	}
+
+	// Versioned layout: /dqd/kernel/<kver>/kernel-meta.json
+	versionedRoot := t.TempDir()
+	kverDir := filepath.Join(versionedRoot, "6.8.0-142-generic")
+	if err := os.MkdirAll(kverDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kverDir, "kernel-meta.json"), []byte(`{"version":"6.8.0-142-generic"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err = findExtractedKernelBundleDir(versionedRoot)
+	if err != nil {
+		t.Fatalf("versioned layout failed: %v", err)
+	}
+	if got != kverDir {
+		t.Fatalf("versioned layout = %q, want %q", got, kverDir)
+	}
+
+	// Missing kernel-meta.json must fail cleanly.
+	emptyDir := t.TempDir()
+	if _, err := findExtractedKernelBundleDir(emptyDir); err == nil {
+		t.Fatal("expected error for empty extracted kernel dir, got nil")
+	}
+}

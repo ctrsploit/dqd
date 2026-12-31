@@ -5,9 +5,11 @@ Standalone Builder v2 pure Kernel Bundle providing Debian 12 (Bookworm) kernel
 
 | Type | Image | Notes |
 | ---- | ----- | ----- |
-| dqd | ghcr.io/ctrsploit/kernel-debian-12-6.1.0-50:latest | points to `v0.1.0` (`FROM scratch` pure Kernel Bundle) |
+| dqd | ghcr.io/ctrsploit/kernel-debian-12-6.1.0-50:latest | points to `v0.1.1` (`FROM scratch` pure Kernel Bundle) |
+| dqd | ghcr.io/ctrsploit/kernel-debian-12-6.1.0-50:v0.1.1 | `FROM scratch` pure Kernel Bundle (`dqd/kernel/6.1.0-50-amd64/` path alignment for cross-repo blob mount, reusing `ctr_v0.1.0`) |
+| dqd-dbg | ghcr.io/ctrsploit/kernel-debian-12-6.1.0-50:latest-dbg | points to `v0.1.1-dbg` |
+| dqd-dbg | ghcr.io/ctrsploit/kernel-debian-12-6.1.0-50:v0.1.1-dbg | shares Layer 0 with `v0.1.1` + separated `debug/vmlinux` & `.config` |
 | dqd | ghcr.io/ctrsploit/kernel-debian-12-6.1.0-50:v0.1.0 | `FROM scratch` pure Kernel Bundle (`6.1.0-50-amd64`, no `vmlinux`) |
-| dqd-dbg | ghcr.io/ctrsploit/kernel-debian-12-6.1.0-50:latest-dbg | points to `v0.1.0-dbg` |
 | dqd-dbg | ghcr.io/ctrsploit/kernel-debian-12-6.1.0-50:v0.1.0-dbg | shares Layer 0 with `v0.1.0` + separated `debug/vmlinux` & `.config` |
 | ctr | ghcr.io/ctrsploit/kernel-debian-12-6.1.0-50:ctr_v0.1.0 | kernel `.deb` + `vmlinux` rootfs input |
 

@@ -162,19 +162,22 @@ func resolveKernelSource(c context.Context, raw string, progressOut io.Writer) (
 	}
 	defer func() { _ = docker.RemoveContainer(context.Background(), ctrID) }()
 
-	// Support both standalone Kernel Bundle OCI images (/dqd/kernel/kernel-meta.json)
-	// and full v2 VM images (/dqd/vm-manifest.json -> /dqd/<kernel.dir>/).
+	// Support:
+	//   1. Full v2 VM images (/dqd/vm-manifest.json -> /dqd/<kernel.dir>/)
+	//   2. Standalone Kernel Bundle OCI images:
+	//      - versioned layout: /dqd/kernel/<kver>/kernel-meta.json
+	//      - legacy v0.2.0 flat layout: /dqd/kernel/kernel-meta.json
 	var srcInCtr string
-	if _, rerr := docker.ReadFile(c, ctrID, "/dqd/kernel/kernel-meta.json"); rerr == nil {
-		srcInCtr = "/dqd/kernel/."
-	} else if mfBytes, merr := docker.ReadFile(c, ctrID, "/dqd/vm-manifest.json"); merr == nil {
+	isFullVMImage := false
+	if mfBytes, merr := docker.ReadFile(c, ctrID, "/dqd/vm-manifest.json"); merr == nil {
 		var mf manifestKernelRef
 		if jerr := json.Unmarshal(mfBytes, &mf); jerr != nil || mf.Kernel.Dir == "" {
 			return "", "", fmt.Errorf("kernel image %q has invalid /dqd/vm-manifest.json", raw)
 		}
 		srcInCtr = path.Join("/dqd", mf.Kernel.Dir) + "/."
+		isFullVMImage = true
 	} else {
-		return "", "", fmt.Errorf("image %q is not a v2 Kernel Bundle (missing /dqd/kernel/kernel-meta.json and /dqd/vm-manifest.json)", raw)
+		srcInCtr = "/dqd/kernel/."
 	}
 
 	tmpDir, err := os.MkdirTemp(cacheRoot, ".tmp-kernel-*")
@@ -189,23 +192,56 @@ func resolveKernelSource(c context.Context, raw string, progressOut io.Writer) (
 	}()
 
 	if err := docker.CopyFrom(c, ctrID, srcInCtr, tmpDir); err != nil {
+		if !isFullVMImage {
+			return "", "", fmt.Errorf("image %q is not a v2 Kernel Bundle (missing /dqd/kernel/[<version>/]kernel-meta.json and /dqd/vm-manifest.json): %w", raw, err)
+		}
 		return "", "", fmt.Errorf("extract kernel bundle from %q: %w", raw, err)
 	}
-	if _, err := os.Stat(filepath.Join(tmpDir, "kernel-meta.json")); err != nil {
-		return "", "", fmt.Errorf("extracted kernel image %q missing kernel-meta.json: %w", raw, err)
+	extractedDir, err := findExtractedKernelBundleDir(tmpDir)
+	if err != nil {
+		return "", "", fmt.Errorf("extracted kernel image %q: %w", raw, err)
 	}
-	if err := os.Chmod(tmpDir, 0o755); err != nil {
+	if err := os.Chmod(extractedDir, 0o755); err != nil {
 		return "", "", err
 	}
-	if err := os.Rename(tmpDir, cacheDir); err != nil {
+	if err := os.Rename(extractedDir, cacheDir); err != nil {
 		// Handle concurrent extraction racing on the same immutable image ID.
 		if _, serr := os.Stat(filepath.Join(cacheDir, "kernel-meta.json")); serr == nil {
 			return cacheDir, raw, nil
 		}
 		return "", "", fmt.Errorf("commit kernel cache %s: %w", cacheDir, err)
 	}
-	cleanupTmp = false
+	if extractedDir == tmpDir {
+		cleanupTmp = false
+	}
 	return cacheDir, raw, nil
+}
+
+// findExtractedKernelBundleDir locates the directory containing kernel-meta.json
+// inside an extracted /dqd/kernel/. tree, supporting both the legacy flat layout
+// (<root>/kernel-meta.json) and the versioned layout (<root>/<kver>/kernel-meta.json).
+func findExtractedKernelBundleDir(root string) (string, error) {
+	if fi, err := os.Stat(filepath.Join(root, "kernel-meta.json")); err == nil && !fi.IsDir() {
+		return root, nil
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return "", fmt.Errorf("read extracted kernel dir: %w", err)
+	}
+	var dirs []string
+	for _, e := range entries {
+		if e.IsDir() {
+			dirs = append(dirs, e.Name())
+		}
+	}
+	sort.Strings(dirs)
+	for _, d := range dirs {
+		cand := filepath.Join(root, d)
+		if fi, err := os.Stat(filepath.Join(cand, "kernel-meta.json")); err == nil && !fi.IsDir() {
+			return cand, nil
+		}
+	}
+	return "", fmt.Errorf("missing kernel-meta.json under %s", root)
 }
 
 var snapshotNameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)

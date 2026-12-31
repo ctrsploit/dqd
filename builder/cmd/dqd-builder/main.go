@@ -243,26 +243,29 @@ func parseDataMountFlags(items []string) ([]spec.DataMount, map[string]string, e
 func runPack(args []string) error {
 	fs := flag.NewFlagSet("pack", flag.ContinueOnError)
 	var (
-		runtimeOCI     string
-		runtimeArch    string
-		bundleDir      string
-		outOCI         string
-		dockerLoadRefs stringSliceFlag
+		runtimeOCI         string
+		runtimeArch        string
+		bundleDir          string
+		outOCI             string
+		splitKernelPayload bool
+		dockerLoadRefs     stringSliceFlag
 	)
 	fs.StringVar(&runtimeOCI, "runtime-oci", "", "Path to dqd-runtime-v2 OCI Image Layout (required)")
 	fs.StringVar(&runtimeArch, "runtime-arch", "", "Target container runtime architecture (amd64 or arm64; defaults to guest arch if present in runtime-oci, else runtime-oci arch)")
 	fs.StringVar(&bundleDir, "bundle", "", "Path to v2 bundle directory (required)")
 	fs.StringVar(&outOCI, "out-oci", "", "Output OCI Image Layout directory (required)")
+	fs.BoolVar(&splitKernelPayload, "split-kernel-payload", false, "Split kernel-meta.json out of the kernel payload layer so kernel-payload:<kver> matches standalone pack-kernel Layer 0 digest")
 	fs.Var(&dockerLoadRefs, "docker-load-ref", "Repeatable RepoTag to emit Docker-load compatible manifest.json")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	res, err := oci.Pack(oci.PackRequest{
-		RuntimeOCIDir:  runtimeOCI,
-		RuntimeArch:    spec.Arch(runtimeArch),
-		BundleDir:      bundleDir,
-		OutOCIDir:      outOCI,
-		DockerLoadRefs: dockerLoadRefs,
+		RuntimeOCIDir:      runtimeOCI,
+		RuntimeArch:        spec.Arch(runtimeArch),
+		BundleDir:          bundleDir,
+		OutOCIDir:          outOCI,
+		SplitKernelPayload: splitKernelPayload,
+		DockerLoadRefs:     dockerLoadRefs,
 	})
 	if err != nil {
 		return err
