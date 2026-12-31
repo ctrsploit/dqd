@@ -2,8 +2,10 @@
 
 | type | image | note |
 | ---- | ----- | ---- |
-| dqd | ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_init:latest | point to v0.1.0 |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_init:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_init:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=kubernetes/v1.36.2/containerd/v2.3.0/base`) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_init:v0.1.0 | - |
+| ctr | ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_init:ctr_v0.2.0 | v2-ready rootfs (`kubernetes-v1.36.2_containerd-v2.3.0_base:ctr_v0.2.0`) |
 | ctr | ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_init:ctr_v0.1.0 | - |
 
 ## usage
@@ -43,35 +45,17 @@ kube-system   kube-scheduler-kubernetes-1-36-2-containerd-2-3-0            1/1  
 
 ```shell
 root@kubernetes-1-36-2-containerd-2-3-0:~# helm version
-version.BuildInfo{Version:"v3.18.4", GitCommit:"d80839cf37d860c8aa9a0503fe463278f26cd5e2", GitTreeState:"clean", GoVersion:"go1.24.4"}
+<!-- VERIFY -->
 root@kubernetes-1-36-2-containerd-2-3-0:~# kubectl version
-Client Version: v1.36.2
-Kustomize Version: v5.8.1
-Server Version: v1.36.2
+<!-- VERIFY -->
 root@kubernetes-1-36-2-containerd-2-3-0:~# containerd --version
-containerd github.com/containerd/containerd/v2 v2.3.0 2976f38ccbfcda5ef1364d63d60b0a304e4bf94a
+<!-- VERIFY -->
 root@kubernetes-1-36-2-containerd-2-3-0:~# runc --version
-runc version 1.4.2
-commit: v1.4.2-0-gc241c0bb
-spec: 1.3.0
-go: go1.25.8
-libseccomp: 2.6.0
+<!-- VERIFY -->
 root@kubernetes-1-36-2-containerd-2-3-0:~# cat /etc/os-release
-PRETTY_NAME="Ubuntu 24.04.4 LTS"
-NAME="Ubuntu"
-VERSION_ID="24.04"
-VERSION="24.04.4 LTS (Noble Numbat)"
-VERSION_CODENAME=noble
-ID=ubuntu
-ID_LIKE=debian
-HOME_URL="https://www.ubuntu.com/"
-SUPPORT_URL="https://help.ubuntu.com/"
-BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
-PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
-UBUNTU_CODENAME=noble
-LOGO=ubuntu-logo
+<!-- VERIFY -->
 root@kubernetes-1-36-2-containerd-2-3-0:~# uname -a
-Linux kubernetes-1-36-2-containerd-2-3-0 6.8.0-136-generic #136-Ubuntu SMP PREEMPT_DYNAMIC Wed Jul  1 21:53:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+<!-- VERIFY -->
 ```
 
 ## build
@@ -85,7 +69,7 @@ make all ENV=kubernetes/v1.36.2/containerd/v2.3.0/init
 
 ```dockerfile
 # syntax=docker/dockerfile:1-labs
-FROM ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_init:ctr_v0.1.0
+FROM ghcr.io/ctrsploit/kubernetes-v1.36.2_containerd-v2.3.0_init:ctr_v0.2.0
 ...
 RUN --security=insecure ["/bin/sh", "-c", "cat /dev/kmsg 2>/dev/null & exec /sbin/init --log-target=kmsg"]
 ```

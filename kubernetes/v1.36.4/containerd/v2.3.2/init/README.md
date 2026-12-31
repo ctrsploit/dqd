@@ -2,8 +2,10 @@
 
 | type | image | note |
 | ---- | ----- | ---- |
-| dqd | ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:latest | point to v0.1.2 |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:latest | points to `v0.2.0` |
+| dqd | ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:v0.2.0 | Builder v2 + `dqd-agent` (`V2_PARENT_ENV=kubernetes/v1.36.4/containerd/v2.3.2/base`) |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:v0.1.2 | - |
+| ctr | ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:ctr_v0.2.0 | v2-ready rootfs (`kubernetes-v1.36.4_containerd-v2.3.2_base:ctr_v0.2.0`) |
 | ctr | ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:ctr_v0.1.2 | - |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:v0.1.1 | CI failed: service/init.sh + kubeadm.conf still pinned the 2-3-1 hostname |
 | dqd | ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:v0.1.0 | CI failed: base image was published under a wrong name |
@@ -45,35 +47,17 @@ kube-system   kube-scheduler-kubernetes-1-36-4-containerd-2-3-2            1/1  
 
 ```shell
 root@kubernetes-1-36-4-containerd-2-3-2:~# helm version
-version.BuildInfo{Version:"v3.18.4", GitCommit:"d80839cf37d860c8aa9a0503fe463278f26cd5e2", GitTreeState:"clean", GoVersion:"go1.24.4"}
+<!-- VERIFY -->
 root@kubernetes-1-36-4-containerd-2-3-2:~# kubectl version
-Client Version: v1.36.4
-Kustomize Version: v5.8.1
-Server Version: v1.36.4
+<!-- VERIFY -->
 root@kubernetes-1-36-4-containerd-2-3-2:~# containerd --version
-containerd github.com/containerd/containerd/v2 v2.3.2 fff62f14765df376e5fc36f5a8f8e795b5670f61
+<!-- VERIFY -->
 root@kubernetes-1-36-4-containerd-2-3-2:~# runc --version
-runc version 1.4.3
-commit: v1.4.3-0-gbb14dabeb
-spec: 1.3.0
-go: go1.25.11
-libseccomp: 2.6.0
+<!-- VERIFY -->
 root@kubernetes-1-36-4-containerd-2-3-2:~# cat /etc/os-release
-PRETTY_NAME="Ubuntu 24.04.4 LTS"
-NAME="Ubuntu"
-VERSION_ID="24.04"
-VERSION="24.04.4 LTS (Noble Numbat)"
-VERSION_CODENAME=noble
-ID=ubuntu
-ID_LIKE=debian
-HOME_URL="https://www.ubuntu.com/"
-SUPPORT_URL="https://help.ubuntu.com/"
-BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
-PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
-UBUNTU_CODENAME=noble
-LOGO=ubuntu-logo
+<!-- VERIFY -->
 root@kubernetes-1-36-4-containerd-2-3-2:~# uname -a
-Linux kubernetes-1-36-4-containerd-2-3-2 6.8.0-139-generic #139-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 03:52:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+<!-- VERIFY -->
 ```
 
 ## build
@@ -87,7 +71,7 @@ make all ENV=kubernetes/v1.36.4/containerd/v2.3.2/init
 
 ```dockerfile
 # syntax=docker/dockerfile:1-labs
-FROM ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:ctr_v0.1.2
+FROM ghcr.io/ctrsploit/kubernetes-v1.36.4_containerd-v2.3.2_init:ctr_v0.2.0
 ...
 RUN --security=insecure ["/bin/sh", "-c", "cat /dev/kmsg 2>/dev/null & exec /sbin/init --log-target=kmsg"]
 ```
