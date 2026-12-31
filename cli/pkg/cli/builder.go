@@ -329,6 +329,9 @@ func (a *App) builderVMCmd(builderImage *string) *cobra.Command {
 				"--bundle", "/in/bundle",
 				"--out-oci", "/out",
 			}
+			if kernelDir != "" {
+				packArgs = append(packArgs, "--split-kernel-payload")
+			}
 			if strings.TrimSpace(tag) != "" {
 				packArgs = append(packArgs, "--docker-load-ref", tag)
 			}

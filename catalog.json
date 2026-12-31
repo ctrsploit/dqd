@@ -3681,13 +3681,13 @@
       "path": "dqd/v2-builder",
       "has_compose": false,
       "env_image": "dqd-builder",
-      "env_version": "v2.1.2",
+      "env_version": "v2.1.3",
       "ssh_user": "root",
       "ssh_password": "root",
       "project": "v2-builder",
       "skip_ssh_config": true,
       "builder_version": 2,
-      "compose_hash": "sha256:d6ac7e853501ee72c48ca4cbeeb170831183aa73c85124570e491c5c512f2525"
+      "compose_hash": "sha256:b8dfcaa085d0634f94705bfe697e9df5434a317d1f251131d44d731e90034e9d"
     },
     {
       "path": "dqd/v2",

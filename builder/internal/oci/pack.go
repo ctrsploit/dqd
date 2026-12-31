@@ -21,11 +21,12 @@ import (
 
 // PackRequest configures deterministic OCI Image Layout assembly for a v2 bundle.
 type PackRequest struct {
-	RuntimeOCIDir  string    // OCI Image Layout of dqd-runtime-v2 (shared Layer 0..R-1)
-	RuntimeArch    spec.Arch // optional container runtime arch (defaults to guest arch if present, else runtime-oci arch)
-	BundleDir      string    // v2 bundle directory containing vm-manifest.json, layers/, kernel/, optional data/
-	OutOCIDir      string    // output OCI Image Layout directory
-	DockerLoadRefs []string  // optional RepoTags to emit a Docker-save manifest.json for `docker load`
+	RuntimeOCIDir      string    // OCI Image Layout of dqd-runtime-v2 (shared Layer 0..R-1)
+	RuntimeArch        spec.Arch // optional container runtime arch (defaults to guest arch if present, else runtime-oci arch)
+	BundleDir          string    // v2 bundle directory containing vm-manifest.json, layers/, kernel/, optional data/
+	OutOCIDir          string    // output OCI Image Layout directory
+	SplitKernelPayload bool      // emit kernel-payload:<kver> + kernel-meta:<kver> separately to match PackKernel Layer 0 digest
+	DockerLoadRefs     []string  // optional RepoTags to emit a Docker-save manifest.json for `docker load`
 }
 
 // PackedLayerInfo records a single layer in the assembled OCI image.
@@ -77,7 +78,9 @@ type containerRuntimeConf struct {
 //
 //   - Layer 0..R-1: dqd-runtime layers copied verbatim (identical digests across envs)
 //   - Layer R: OS Base layer 00 (/dqd/layers/00-...)
-//   - Layer R+1: decoupled Kernel Bundle (/dqd/kernel/<kver>/{image,boot-modules,modules.img,kernel-meta.json})
+//   - Layer R+1: decoupled Kernel Bundle (/dqd/kernel/<kver>/{image,boot-modules,modules.img,kernel-meta.json},
+//     or when SplitKernelPayload is true: kernel-payload:<kver> without kernel-meta.json,
+//     optional kernel-debug:<kver>, and tiny kernel-meta:<kver> matching PackKernel digests)
 //   - Optional Kernel Debug layer: /dqd/kernel/<kver>/debug/...
 //   - Optional Data layer(s): one per seeded DataMount (/dqd/data/...) — packed
 //     before node-specific incremental rootfs layers so sibling cluster nodes
@@ -226,24 +229,39 @@ func Pack(req PackRequest) (*PackResult, error) {
 	// 3. Pack standalone Kernel Bundle layer right after OS Base:
 	//    - Same-kernel children (runc, docker, k8s) reuse runtime + OS Base + Kernel (chainID hit).
 	//    - Swapped-kernel children still reuse runtime + OS Base with zero old kernel carried.
-	kernelFiles := []layerFileSpec{
-		{ArchivePath: path.Join("dqd", m.Kernel.Dir, "kernel-meta.json"), DiskPath: kMetaPath},
+	//    - When SplitKernelPayload is true (e.g. V2_KERNEL_ENV / V2_KERNEL_BUNDLE builds),
+	//      emit kernel-payload:<kver> with the exact same file set and archive paths as
+	//      PackKernel Layer 0 (without kernel-meta.json), followed by optional kernel-debug
+	//      and a tiny kernel-meta:<kver> layer, so the kernel payload layer has 100% identical
+	//      SHA256 digest to standalone kernel/* OCI images and mounts with zero upload bytes.
+	//    - When SplitKernelPayload is false (default), preserve the combined kernel:<kver>
+	//      layer layout unchanged for 100% digest compatibility with existing parent VM images.
+	kernelPayloadFiles := []layerFileSpec{
 		{ArchivePath: path.Join("dqd", m.Kernel.Dir, k.Artifacts.Image), DiskPath: filepath.Join(kernelDir, filepath.FromSlash(k.Artifacts.Image))},
 	}
 	if k.Artifacts.BootModules != "" {
-		kernelFiles = append(kernelFiles, layerFileSpec{
+		kernelPayloadFiles = append(kernelPayloadFiles, layerFileSpec{
 			ArchivePath: path.Join("dqd", m.Kernel.Dir, k.Artifacts.BootModules),
 			DiskPath:    filepath.Join(kernelDir, filepath.FromSlash(k.Artifacts.BootModules)),
 		})
 	}
 	if k.Artifacts.ModulesImg != "" {
-		kernelFiles = append(kernelFiles, layerFileSpec{
+		kernelPayloadFiles = append(kernelPayloadFiles, layerFileSpec{
 			ArchivePath: path.Join("dqd", m.Kernel.Dir, k.Artifacts.ModulesImg),
 			DiskPath:    filepath.Join(kernelDir, filepath.FromSlash(k.Artifacts.ModulesImg)),
 		})
 	}
-	if err := addDeterministicLayer("kernel:"+k.Version, kernelFiles); err != nil {
-		return nil, err
+	if req.SplitKernelPayload {
+		if err := addDeterministicLayer("kernel-payload:"+k.Version, kernelPayloadFiles); err != nil {
+			return nil, err
+		}
+	} else {
+		kernelFiles := append([]layerFileSpec{
+			{ArchivePath: path.Join("dqd", m.Kernel.Dir, "kernel-meta.json"), DiskPath: kMetaPath},
+		}, kernelPayloadFiles...)
+		if err := addDeterministicLayer("kernel:"+k.Version, kernelFiles); err != nil {
+			return nil, err
+		}
 	}
 
 	// 3b. Pack optional Kernel Debug layer separately so non-debug pulls stay lean.
@@ -265,6 +283,16 @@ func Pack(req PackRequest) (*PackResult, error) {
 			if err := addDeterministicLayer("kernel-debug:"+k.Version, dbgFiles); err != nil {
 				return nil, err
 			}
+		}
+	}
+
+	// 3c. When SplitKernelPayload is true, emit kernel-meta.json in its own tiny
+	//     layer matching PackKernel's kernel-meta:<kver> layer digest.
+	if req.SplitKernelPayload {
+		if err := addDeterministicLayer("kernel-meta:"+k.Version, []layerFileSpec{
+			{ArchivePath: path.Join("dqd", m.Kernel.Dir, "kernel-meta.json"), DiskPath: kMetaPath},
+		}); err != nil {
+			return nil, err
 		}
 	}
 
@@ -598,10 +626,10 @@ type PackKernelRequest struct {
 // PackKernel assembles a deterministic FROM-scratch OCI Image Layout for a
 // standalone Kernel Bundle:
 //
-//   - Layer 0 (kernel-payload): /dqd/kernel/{image,boot-modules,modules.img}
-//     (identical digest between standard and -dbg tags so pulls share Layer 0)
-//   - Optional Layer 1 (kernel-debug, when IncludeDebug is true): /dqd/kernel/debug/{vmlinux,config}
-//   - Top Layer (kernel-meta, < 2KB): /dqd/kernel/kernel-meta.json
+//   - Layer 0 (kernel-payload): /dqd/kernel/<kver>/{image,boot-modules,modules.img}
+//     (identical digest between standard, -dbg, and VM images packed with SplitKernelPayload)
+//   - Optional Layer 1 (kernel-debug, when IncludeDebug is true): /dqd/kernel/<kver>/debug/{vmlinux,config}
+//   - Top Layer (kernel-meta, < 2KB): /dqd/kernel/<kver>/kernel-meta.json
 //     (sanitized without debug refs when IncludeDebug is false)
 func PackKernel(req PackKernelRequest) (*PackResult, error) {
 	if req.KernelBundleDir == "" || req.OutOCIDir == "" {
@@ -644,22 +672,25 @@ func PackKernel(req PackKernelRequest) (*PackResult, error) {
 		return nil
 	}
 
-	// Layer 0: kernel runtime payload (identical between standard and -dbg images).
+	kernelPrefix := path.Join("dqd", "kernel", k.Version)
+
+	// Layer 0: kernel runtime payload (identical between standard, -dbg, and
+	// VM images packed with SplitKernelPayload: true).
 	payloadFiles := []layerFileSpec{
 		{
-			ArchivePath: path.Join("dqd/kernel", k.Artifacts.Image),
+			ArchivePath: path.Join(kernelPrefix, k.Artifacts.Image),
 			DiskPath:    filepath.Join(req.KernelBundleDir, filepath.FromSlash(k.Artifacts.Image)),
 		},
 	}
 	if k.Artifacts.BootModules != "" {
 		payloadFiles = append(payloadFiles, layerFileSpec{
-			ArchivePath: path.Join("dqd/kernel", k.Artifacts.BootModules),
+			ArchivePath: path.Join(kernelPrefix, k.Artifacts.BootModules),
 			DiskPath:    filepath.Join(req.KernelBundleDir, filepath.FromSlash(k.Artifacts.BootModules)),
 		})
 	}
 	if k.Artifacts.ModulesImg != "" {
 		payloadFiles = append(payloadFiles, layerFileSpec{
-			ArchivePath: path.Join("dqd/kernel", k.Artifacts.ModulesImg),
+			ArchivePath: path.Join(kernelPrefix, k.Artifacts.ModulesImg),
 			DiskPath:    filepath.Join(req.KernelBundleDir, filepath.FromSlash(k.Artifacts.ModulesImg)),
 		})
 	}
@@ -673,13 +704,13 @@ func PackKernel(req PackKernelRequest) (*PackResult, error) {
 		var dbgFiles []layerFileSpec
 		if k.Debug.Vmlinux != "" {
 			dbgFiles = append(dbgFiles, layerFileSpec{
-				ArchivePath: path.Join("dqd/kernel", k.Debug.Vmlinux),
+				ArchivePath: path.Join(kernelPrefix, k.Debug.Vmlinux),
 				DiskPath:    filepath.Join(req.KernelBundleDir, filepath.FromSlash(k.Debug.Vmlinux)),
 			})
 		}
 		if k.Debug.Config != "" {
 			dbgFiles = append(dbgFiles, layerFileSpec{
-				ArchivePath: path.Join("dqd/kernel", k.Debug.Config),
+				ArchivePath: path.Join(kernelPrefix, k.Debug.Config),
 				DiskPath:    filepath.Join(req.KernelBundleDir, filepath.FromSlash(k.Debug.Config)),
 			})
 		}
@@ -711,7 +742,7 @@ func PackKernel(req PackKernelRequest) (*PackResult, error) {
 		return nil, err
 	}
 	if err := addDeterministicLayer("kernel-meta:"+k.Version, []layerFileSpec{
-		{ArchivePath: "dqd/kernel/kernel-meta.json", DiskPath: tmpMetaPath},
+		{ArchivePath: path.Join(kernelPrefix, "kernel-meta.json"), DiskPath: tmpMetaPath},
 	}); err != nil {
 		return nil, err
 	}

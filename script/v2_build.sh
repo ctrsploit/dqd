@@ -583,19 +583,29 @@ cmd_dqd() {
         export_docker_image_oci "${DQD_V2_RUNTIME_IMAGE}" "${runtime_oci}" "${V2_RUNTIME_ARCH}"
     fi
 
+    local kernel_env kernel_bundle
+    kernel_env="${V2_KERNEL_ENV:-$(read_env_key "${ENV_FILE}" V2_KERNEL_ENV)}"
+    kernel_bundle="${V2_KERNEL_BUNDLE:-$(read_env_key "${ENV_FILE}" V2_KERNEL_BUNDLE)}"
+    local pack_args=(
+        pack
+        --runtime-oci /rt-oci
+        --runtime-arch "${V2_RUNTIME_ARCH}"
+        --bundle /bundle
+        --out-oci /out-oci
+        --docker-load-ref "${dqd_version}"
+        --docker-load-ref "${dqd_latest}"
+    )
+    if [[ -n "${kernel_env}" || -n "${kernel_bundle}" ]]; then
+        pack_args+=(--split-kernel-payload)
+    fi
+
     echo "[v2] packing deterministic multi-layer OCI image for ${dqd_version} (guest_arch=${V2_ARCH}, runtime_arch=${V2_RUNTIME_ARCH})"
     run_builder_container offline \
         -v "${runtime_oci}:/rt-oci:ro" \
         -v "${bundle_dir}:/bundle:ro" \
         -v "${out_oci}:/out-oci" \
         -- \
-        pack \
-        --runtime-oci /rt-oci \
-        --runtime-arch "${V2_RUNTIME_ARCH}" \
-        --bundle /bundle \
-        --out-oci /out-oci \
-        --docker-load-ref "${dqd_version}" \
-        --docker-load-ref "${dqd_latest}"
+        "${pack_args[@]}"
 
     echo "[v2] loading ${dqd_version} into local docker daemon"
     tar -C "${out_oci}" -cf - . | docker load
