@@ -18,7 +18,7 @@ ARG VERSION_HELM=3.18.4
 ARG VERSION_NERDCTL=2.3.0
 # https://github.com/moby/buildkit/releases/tag/v0.26.3
 ARG VERSION_BUILDKIT=0.26.3
-ARG VERSION_IMAGE_CONTAINERD=0.2.0
+ARG VERSION_IMAGE_CONTAINERD=0.3.0
 
 # ================================
 # Internal Variables

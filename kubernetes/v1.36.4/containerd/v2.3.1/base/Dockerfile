@@ -19,7 +19,7 @@ ARG VERSION_HELM=3.18.4
 ARG VERSION_NERDCTL=2.3.1
 # https://github.com/containerd/nerdctl/blob/v2.3.1/Dockerfile
 ARG VERSION_BUILDKIT=0.30.0
-ARG VERSION_IMAGE_CONTAINERD=0.1.0
+ARG VERSION_IMAGE_CONTAINERD=0.2.0
 
 # ================================
 # Internal Variables
