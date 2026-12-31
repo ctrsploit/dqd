@@ -231,15 +231,26 @@ static errcode_t populate_regular_file(
 	memset(&inode, 0, sizeof(inode));
 	apply_inode_attrs(&inode, LINUX_S_IFREG, perm, uid, gid, mtime);
 	inode.i_links_count = 1;
-	if (ext2fs_has_feature_extents(fs->super)) {
-		inode.i_flags |= EXT4_EXTENTS_FL;
-	}
 	err = ext2fs_write_new_inode(fs, ino, &inode);
 	if (err) return err;
 
 	err = link_with_expand(fs, parent, name, ino, EXT2_FT_REG_FILE);
 	if (err) return err;
 	ext2fs_inode_alloc_stats2(fs, ino, +1, 0);
+
+	/*
+	 * Initialize a valid empty ext3_extent_header (eh_magic=0xf30a) on disk
+	 * via libext2fs before writing any file data so 0-byte regular files do not
+	 * retain EXT4_EXTENTS_FL on an all-zero i_block[] (matching e2fsprogs
+	 * mke2fs -d).
+	 */
+	if (ext2fs_has_feature_extents(fs->super)) {
+		ext2_extent_handle_t handle = NULL;
+		inode.i_flags &= ~((uint32_t)EXT4_EXTENTS_FL);
+		err = ext2fs_extent_open2(fs, ino, &inode, &handle);
+		if (err) return err;
+		ext2fs_extent_free(handle);
+	}
 
 	int64_t entry_size = archive_entry_size(entry);
 	if (entry_size > 0) {

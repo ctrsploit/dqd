@@ -188,7 +188,7 @@ func TestExtractFromTreeARM64DecompressesImage(t *testing.T) {
 	addReg("boot/vmlinuz-"+kver, gzImg)
 	addReg("boot/config-"+kver, []byte("CONFIG_EROFS_FS=m\nCONFIG_EROFS_FS_ZIP=y\nCONFIG_SQUASHFS=m\nCONFIG_SQUASHFS_LZ4=y\nCONFIG_SQUASHFS_ZLIB=y\nCONFIG_OVERLAY_FS=m\nCONFIG_EXT4_FS=y\nCONFIG_VIRTIO_BLK=y\n"))
 	addReg("usr/lib/modules/"+kver+"/modules.dep", []byte("kernel/fs/erofs/erofs.ko:\n"))
-	addReg("usr/lib/modules/"+kver+"/modules.builtin", []byte("kernel/fs/ext4/ext4.ko\nkernel/drivers/block/virtio_blk.ko\n"))
+	addReg("usr/lib/modules/"+kver+"/modules.builtin", []byte("kernel/fs/ext4/ext4.ko\nkernel/fs/squashfs/squashfs.ko\nkernel/drivers/block/virtio_blk.ko\n"))
 	addReg("usr/lib/modules/"+kver+"/kernel/fs/erofs/erofs.ko", []byte("\x7fELF-FAKE-ARM64-EROFS-KO"))
 	_ = tw.Close()
 

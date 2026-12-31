@@ -121,7 +121,7 @@ func TestExtractFromDebPackagesMergesModulesExtraAndDebug(t *testing.T) {
 	modDeb := filepath.Join(tmp, "linux-modules.deb")
 	buildSyntheticDeb(t, modDeb, map[string][]byte{
 		"./lib/modules/" + kver + "/modules.dep":                            []byte("kernel/drivers/block/virtio_blk.ko.gz:\nkernel/net/netfilter/nf_tables.ko.gz:\n"),
-		"./lib/modules/" + kver + "/modules.builtin":                        []byte("kernel/fs/ext4/ext4.ko\nkernel/fs/overlayfs/overlay.ko\n"),
+		"./lib/modules/" + kver + "/modules.builtin":                        []byte("kernel/fs/ext4/ext4.ko\nkernel/fs/overlayfs/overlay.ko\nkernel/fs/squashfs/squashfs.ko\n"),
 		"./lib/modules/" + kver + "/kernel/drivers/block/virtio_blk.ko.gz":  gzMod.Bytes(),
 	})
 

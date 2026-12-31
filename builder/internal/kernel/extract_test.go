@@ -94,16 +94,20 @@ func TestExtractFromTreeEndToEnd(t *testing.T) {
 
 	kver := "6.8.0-79-generic"
 	addReg("boot/vmlinuz-"+kver, []byte("FAKE-VMLINUZ-IMAGE"))
-	addReg("boot/config-"+kver, []byte("CONFIG_EROFS_FS=m\nCONFIG_EROFS_FS_ZIP=y\nCONFIG_SQUASHFS=m\nCONFIG_SQUASHFS_LZ4=y\nCONFIG_SQUASHFS_ZLIB=y\nCONFIG_OVERLAY_FS=m\nCONFIG_EXT4_FS=y\nCONFIG_VIRTIO_BLK=m\nCONFIG_VIRTIO_CONSOLE=y\n"))
+	addReg("boot/config-"+kver, []byte("CONFIG_EROFS_FS=m\nCONFIG_EROFS_FS_ZIP=y\nCONFIG_SQUASHFS=y\nCONFIG_SQUASHFS_LZ4=y\nCONFIG_SQUASHFS_ZLIB=y\nCONFIG_OVERLAY_FS=m\nCONFIG_EXT4_FS=y\nCONFIG_VIRTIO_BLK=m\nCONFIG_VIRTIO_CONSOLE=y\n"))
 
-	modDep := "kernel/drivers/block/virtio_blk.ko.gz:\n"
+	modDep := "kernel/drivers/block/virtio_blk.ko.gz:\nkernel/fs/erofs/erofs.ko.gz:\n"
 	addReg("usr/lib/modules/"+kver+"/kernel/drivers/block/virtio_blk.ko.gz", gzMod.Bytes())
+	addReg("usr/lib/modules/"+kver+"/kernel/fs/erofs/erofs.ko.gz", gzMod.Bytes())
 	if len(zstMod) > 0 {
 		modDep += "kernel/fs/overlayfs/overlay.ko.zst:\n"
 		addReg("usr/lib/modules/"+kver+"/kernel/fs/overlayfs/overlay.ko.zst", zstMod)
+	} else {
+		modDep += "kernel/fs/overlayfs/overlay.ko.gz:\n"
+		addReg("usr/lib/modules/"+kver+"/kernel/fs/overlayfs/overlay.ko.gz", gzMod.Bytes())
 	}
 	addReg("usr/lib/modules/"+kver+"/modules.dep", []byte(modDep))
-	addReg("usr/lib/modules/"+kver+"/modules.builtin", []byte("kernel/fs/ext4/ext4.ko\n"))
+	addReg("usr/lib/modules/"+kver+"/modules.builtin", []byte("kernel/fs/ext4/ext4.ko\nkernel/fs/squashfs/squashfs.ko\n"))
 	_ = tw.Close()
 
 	rawLayer := layerBuf.Bytes()
@@ -144,6 +148,71 @@ func TestInferCapabilitiesEROFSWithoutZip(t *testing.T) {
 	if !caps.FS.SquashFS || len(caps.FS.SquashFSComp) != 1 || caps.FS.SquashFSComp[0] != "gzip" {
 		t.Fatalf("expected squashfs [gzip], got %+v", caps.FS.SquashFSComp)
 	}
+}
+
+func TestInferCapabilitiesSplitModuleKernel(t *testing.T) {
+	// Matches Ubuntu 20.04 linux-image-virtual (5.4.0-216-generic): shared config
+	// sets CONFIG_EROFS_FS=m + CONFIG_EROFS_FS_ZIP=y, but erofs.ko lives in
+	// uninstalled linux-modules-extra and is absent from modules.dep/modules.builtin.
+	cfg := []byte(strings.Join([]string{
+		"CONFIG_EROFS_FS=m",
+		"CONFIG_EROFS_FS_ZIP=y",
+		"CONFIG_SQUASHFS=y",
+		"CONFIG_SQUASHFS_LZ4=y",
+		"CONFIG_SQUASHFS_ZLIB=y",
+		"CONFIG_OVERLAY_FS=m",
+		"CONFIG_EXT4_FS=y",
+		"CONFIG_VIRTIO_CONSOLE=y",
+		"CONFIG_VIRTIO_VSOCKETS=m",
+	}, "\n") + "\n")
+	rel := spec.KernelRelease{Major: 5, Minor: 4, Patch: 0}
+
+	t.Run("missing_erofs_module_falls_back_to_squashfs", func(t *testing.T) {
+		deps := parseModulesDep([]byte("kernel/fs/overlayfs/overlay.ko:\nkernel/drivers/block/virtio_blk.ko:\n"))
+		builtins := parseModulesBuiltin([]byte("kernel/fs/squashfs/squashfs.ko\nkernel/fs/ext4/ext4.ko\n"))
+
+		caps := inferCapabilities(rel, cfg, deps, builtins)
+		if caps.FS.EROFS || caps.FS.EROFSProfile != "" {
+			t.Fatalf("expected erofs=false when erofs.ko is absent from modules.dep/builtin, got erofs=%v profile=%q",
+				caps.FS.EROFS, caps.FS.EROFSProfile)
+		}
+		if !caps.FS.SquashFS || !caps.FS.OverlayFS || !caps.FS.Ext4 {
+			t.Fatalf("expected squashfs/overlayfs/ext4 enabled, got %+v", caps.FS)
+		}
+		if !caps.Virtio.Serial || caps.Virtio.Vsock {
+			t.Fatalf("expected virtio serial=true vsock=false (module absent), got %+v", caps.Virtio)
+		}
+		if disk.HasTool(spec.FormatSquashFS) {
+			fmtChosen, err := SelectRootfsFormat(caps.FS, "")
+			if err != nil {
+				t.Fatalf("SelectRootfsFormat: %v", err)
+			}
+			if fmtChosen != spec.FormatSquashFS {
+				t.Fatalf("SelectRootfsFormat = %q, want %q", fmtChosen, spec.FormatSquashFS)
+			}
+		}
+	})
+
+	t.Run("present_erofs_module_enables_erofs", func(t *testing.T) {
+		deps := parseModulesDep([]byte("kernel/fs/erofs/erofs.ko.zst:\nkernel/fs/overlayfs/overlay.ko.zst:\n"))
+		builtins := parseModulesBuiltin([]byte("kernel/fs/squashfs/squashfs.ko\nkernel/fs/ext4/ext4.ko\n"))
+
+		caps := inferCapabilities(rel, cfg, deps, builtins)
+		if !caps.FS.EROFS || caps.FS.EROFSProfile != spec.EROFSProfile54LZ4HC {
+			t.Fatalf("expected erofs=true with %s when erofs.ko is in deps, got erofs=%v profile=%q",
+				spec.EROFSProfile54LZ4HC, caps.FS.EROFS, caps.FS.EROFSProfile)
+		}
+	})
+
+	t.Run("missing_overlay_module_disables_overlayfs", func(t *testing.T) {
+		deps := parseModulesDep([]byte("kernel/drivers/block/virtio_blk.ko:\n"))
+		builtins := parseModulesBuiltin([]byte("kernel/fs/squashfs/squashfs.ko\nkernel/fs/ext4/ext4.ko\n"))
+
+		caps := inferCapabilities(rel, cfg, deps, builtins)
+		if caps.FS.OverlayFS {
+			t.Fatalf("expected overlayfs=false when CONFIG_OVERLAY_FS=m and overlay.ko is absent, got %+v", caps.FS)
+		}
+	})
 }
 
 func TestCompareKernelVersionsNumericAndPickComp(t *testing.T) {

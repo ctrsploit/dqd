@@ -8,11 +8,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/ctrsploit/dqd/builder/internal/disk"
+	"github.com/ctrsploit/dqd/builder/internal/fsstream"
 	"github.com/ctrsploit/dqd/builder/internal/oci"
 	"github.com/ctrsploit/dqd/builder/spec"
 )
@@ -97,7 +100,7 @@ func TestBuildEndToEndSingleLayer(t *testing.T) {
 	addReg("boot/vmlinuz-"+kver, 0o644, []byte("FAKE-VMLINUZ"))
 	addReg("boot/config-"+kver, 0o644, []byte("CONFIG_EROFS_FS=m\nCONFIG_EROFS_FS_ZIP=y\nCONFIG_SQUASHFS=m\nCONFIG_SQUASHFS_LZ4=y\nCONFIG_OVERLAY_FS=y\nCONFIG_EXT4_FS=y\nCONFIG_VIRTIO_BLK=y\n"))
 	addReg("usr/lib/modules/"+kver+"/modules.dep", 0o644, []byte("kernel/fs/erofs/erofs.ko:\n"))
-	addReg("usr/lib/modules/"+kver+"/modules.builtin", 0o644, []byte("kernel/fs/ext4/ext4.ko\nkernel/fs/overlayfs/overlay.ko\nkernel/drivers/block/virtio_blk.ko\n"))
+	addReg("usr/lib/modules/"+kver+"/modules.builtin", 0o644, []byte("kernel/fs/ext4/ext4.ko\nkernel/fs/overlayfs/overlay.ko\nkernel/fs/squashfs/squashfs.ko\nkernel/drivers/block/virtio_blk.ko\n"))
 	addReg("usr/lib/modules/"+kver+"/kernel/fs/erofs/erofs.ko", 0o644, []byte("\x7fELF-EROFS"))
 	_ = tw.Close()
 
@@ -158,7 +161,7 @@ func TestBuildIncrementalLayeredAndAutoDataMounts(t *testing.T) {
 		"boot/vmlinuz-" + kver:                                   []byte("FAKE-VMLINUZ"),
 		"boot/config-" + kver:                                    []byte("CONFIG_EROFS_FS=m\nCONFIG_EROFS_FS_ZIP=y\nCONFIG_SQUASHFS=m\nCONFIG_SQUASHFS_LZ4=y\nCONFIG_OVERLAY_FS=y\nCONFIG_EXT4_FS=y\nCONFIG_VIRTIO_BLK=y\n"),
 		"usr/lib/modules/" + kver + "/modules.dep":               []byte("kernel/fs/erofs/erofs.ko:\n"),
-		"usr/lib/modules/" + kver + "/modules.builtin":           []byte("kernel/fs/ext4/ext4.ko\nkernel/fs/overlayfs/overlay.ko\nkernel/drivers/block/virtio_blk.ko\n"),
+		"usr/lib/modules/" + kver + "/modules.builtin":           []byte("kernel/fs/ext4/ext4.ko\nkernel/fs/overlayfs/overlay.ko\nkernel/fs/squashfs/squashfs.ko\nkernel/drivers/block/virtio_blk.ko\n"),
 		"usr/lib/modules/" + kver + "/kernel/fs/erofs/erofs.ko":  []byte("\x7fELF-EROFS"),
 	})
 	runcDelta := makeTar(map[string][]byte{
@@ -358,7 +361,7 @@ func TestBuildSeededDataSharingAcrossMasterAndWorker(t *testing.T) {
 		"boot/vmlinuz-" + kver:                                 []byte("FAKE-VMLINUZ"),
 		"boot/config-" + kver:                                  []byte("CONFIG_EROFS_FS=m\nCONFIG_EROFS_FS_ZIP=y\nCONFIG_SQUASHFS=m\nCONFIG_SQUASHFS_LZ4=y\nCONFIG_OVERLAY_FS=y\nCONFIG_EXT4_FS=y\nCONFIG_VIRTIO_BLK=y\n"),
 		"usr/lib/modules/" + kver + "/modules.dep":             []byte("kernel/fs/erofs/erofs.ko:\n"),
-		"usr/lib/modules/" + kver + "/modules.builtin":         []byte("kernel/fs/ext4/ext4.ko\nkernel/fs/overlayfs/overlay.ko\nkernel/drivers/block/virtio_blk.ko\n"),
+		"usr/lib/modules/" + kver + "/modules.builtin":         []byte("kernel/fs/ext4/ext4.ko\nkernel/fs/overlayfs/overlay.ko\nkernel/fs/squashfs/squashfs.ko\nkernel/drivers/block/virtio_blk.ko\n"),
 		"usr/lib/modules/" + kver + "/kernel/fs/erofs/erofs.ko": []byte("\x7fELF-EROFS"),
 	})
 	masterDelta := makeTar(map[string][]byte{
@@ -518,6 +521,189 @@ func TestBuildSeededDataSharingAcrossMasterAndWorker(t *testing.T) {
 	if len(childRes.Manifest.DataMounts) != 1 || childRes.Manifest.DataMounts[0].Mode != spec.DataMountSeeded ||
 		childRes.Manifest.DataMounts[0].BaseSHA256 != mDM.BaseSHA256 {
 		t.Fatalf("expected inherited seeded mount preserved verbatim, got %+v", childRes.Manifest.DataMounts)
+	}
+}
+
+func TestDetectRuntimeDataMountsBuildkit(t *testing.T) {
+	makeTree := func(files map[string][]byte) *fsstream.Tree {
+		t.Helper()
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		for name, body := range files {
+			_ = tw.WriteHeader(&tar.Header{
+				Format:   tar.FormatPAX,
+				Name:     name,
+				Typeflag: tar.TypeReg,
+				Mode:     0o755,
+				Size:     int64(len(body)),
+			})
+			_, _ = tw.Write(body)
+		}
+		_ = tw.Close()
+		raw := buf.Bytes()
+		openers := []fsstream.LayerOpener{
+			func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(raw)), nil },
+		}
+		tree, err := fsstream.MergeLayers(openers, fsstream.MergeOptions{})
+		if err != nil {
+			t.Fatalf("MergeLayers: %v", err)
+		}
+		return tree
+	}
+
+	t.Run("empty_buildkit_detected", func(t *testing.T) {
+		tree := makeTree(map[string][]byte{
+			"usr/local/bin/buildkitd": []byte("ELF-BUILDKITD"),
+		})
+		mounts := detectRuntimeDataMounts(tree, nil)
+		if len(mounts) != 1 || mounts[0].ID != "buildkit" || mounts[0].Mountpoint != "/var/lib/buildkit" || mounts[0].Mode != spec.DataMountEmpty {
+			t.Fatalf("expected empty buildkit mount, got %+v", mounts)
+		}
+	})
+
+	t.Run("seeded_buildkit_detected_when_ext4_tools_present", func(t *testing.T) {
+		stubDir := t.TempDir()
+		for _, bin := range []string{"mke2fs", "dqd-tar2ext4"} {
+			if _, err := exec.LookPath(bin); err != nil {
+				p := filepath.Join(stubDir, bin)
+				if err := os.WriteFile(p, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+		tree := makeTree(map[string][]byte{
+			"usr/bin/buildkitd":         []byte("ELF-BUILDKITD"),
+			"var/lib/buildkit/cache.db": []byte("BUILDKIT-CACHE"),
+		})
+		mounts := detectRuntimeDataMounts(tree, nil)
+		if len(mounts) != 1 || mounts[0].ID != "buildkit" || mounts[0].Mountpoint != "/var/lib/buildkit" || mounts[0].Mode != spec.DataMountSeeded {
+			t.Fatalf("expected seeded buildkit mount, got %+v", mounts)
+		}
+	})
+
+	t.Run("seeded_buildkit_omitted_when_ext4_tools_absent", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		tree := makeTree(map[string][]byte{
+			"usr/bin/buildkitd":         []byte("ELF-BUILDKITD"),
+			"var/lib/buildkit/cache.db": []byte("BUILDKIT-CACHE"),
+		})
+		mounts := detectRuntimeDataMounts(tree, nil)
+		if len(mounts) != 0 {
+			t.Fatalf("expected populated buildkit mount omitted without ext4 tools, got %+v", mounts)
+		}
+	})
+}
+
+func TestBuildIncrementalPromotesCustomEmptyDataMountToSeeded(t *testing.T) {
+	if !disk.HasTool(spec.FormatSquashFS) && !disk.HasTool(spec.FormatEROFS) {
+		t.Skip("neither sqfstar nor mkfs.erofs installed")
+	}
+	if _, err := exec.LookPath("mke2fs"); err != nil {
+		t.Skip("mke2fs not installed")
+	}
+
+	makeTar := func(files map[string][]byte) []byte {
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		for name, body := range files {
+			_ = tw.WriteHeader(&tar.Header{
+				Format:   tar.FormatPAX,
+				Name:     name,
+				Typeflag: tar.TypeReg,
+				Mode:     0o755,
+				Size:     int64(len(body)),
+			})
+			_, _ = tw.Write(body)
+		}
+		_ = tw.Close()
+		return buf.Bytes()
+	}
+
+	kver := "6.8.0-79-generic"
+	baseLayer := makeTar(map[string][]byte{
+		"usr/lib/systemd/systemd":                              []byte("ELF-SYSTEMD"),
+		"usr/lib/systemd/system/serial-getty@.service":         []byte("[Unit]\n"),
+		"boot/vmlinuz-" + kver:                                 []byte("FAKE-VMLINUZ"),
+		"boot/config-" + kver:                                  []byte("CONFIG_EROFS_FS=m\nCONFIG_EROFS_FS_ZIP=y\nCONFIG_SQUASHFS=y\nCONFIG_SQUASHFS_LZ4=y\nCONFIG_OVERLAY_FS=y\nCONFIG_EXT4_FS=y\nCONFIG_VIRTIO_BLK=y\n"),
+		"usr/lib/modules/" + kver + "/modules.dep":             []byte("kernel/fs/erofs/erofs.ko:\n"),
+		"usr/lib/modules/" + kver + "/modules.builtin":         []byte("kernel/fs/ext4/ext4.ko\nkernel/fs/overlayfs/overlay.ko\nkernel/fs/squashfs/squashfs.ko\nkernel/drivers/block/virtio_blk.ko\n"),
+		"usr/lib/modules/" + kver + "/kernel/fs/erofs/erofs.ko": []byte("\x7fELF-EROFS"),
+	})
+	childDelta := makeTar(map[string][]byte{
+		"var/lib/custom/state.db":                         []byte("CUSTOM-STATE"),
+		"var/lib/buildkit/containerd-overlayfs/workerid":  []byte("BUILDKIT-WORKER"),
+	})
+
+	baseOCI := t.TempDir()
+	writeMultiLayerOCILayout(t, baseOCI, [][]byte{baseLayer})
+	childOCI := t.TempDir()
+	writeMultiLayerOCILayout(t, childOCI, [][]byte{baseLayer, childDelta})
+
+	baseOut := t.TempDir()
+	_, err := Build(context.Background(), BuildRequest{
+		OCILayoutDir: baseOCI,
+		OutDir:       baseOut,
+		LayerID:      "00-base",
+		DataMounts: []spec.DataMount{
+			{ID: "custom", Mountpoint: "/var/lib/custom", Mode: spec.DataMountEmpty},
+			{ID: "buildkit", Mountpoint: "/var/lib/buildkit", Mode: spec.DataMountEmpty},
+			{ID: "untouched", Mountpoint: "/var/lib/untouched", Mode: spec.DataMountEmpty},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Build base: %v", err)
+	}
+
+	// Ensure ext4 tooling is discoverable so promotion -> seeded materialization
+	// runs even on hosts without dqd-tar2ext4 installed in PATH.
+	if !disk.HasTool(spec.FormatExt4) {
+		stubDir := t.TempDir()
+		stubPath := filepath.Join(stubDir, "dqd-tar2ext4")
+		if err := os.WriteFile(stubPath, []byte("#!/bin/sh\ncat >/dev/null\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+
+	childOut := t.TempDir()
+	childRes, err := Build(context.Background(), BuildRequest{
+		OCILayoutDir:       childOCI,
+		ParentOCILayoutDir: baseOCI,
+		ParentBundleDir:    baseOut,
+		OutDir:             childOut,
+		LayerID:            "01-child",
+		SeededDataSizeMB:   16,
+	})
+	if err != nil {
+		t.Fatalf("Build child: %v", err)
+	}
+
+	byMP := make(map[string]spec.DataMount, len(childRes.Manifest.DataMounts))
+	for _, dm := range childRes.Manifest.DataMounts {
+		byMP[dm.Mountpoint] = dm
+	}
+	for _, mp := range []string{"/var/lib/custom", "/var/lib/buildkit"} {
+		dm, ok := byMP[mp]
+		if !ok {
+			t.Fatalf("expected %s to remain present as promoted seeded mount, got %+v", mp, childRes.Manifest.DataMounts)
+		}
+		if dm.Mode != spec.DataMountSeeded {
+			t.Fatalf("expected %s mode=%q, got %+v", mp, spec.DataMountSeeded, dm)
+		}
+		if dm.BaseImage == "" || dm.BaseSHA256 == "" || dm.Serial == "" {
+			t.Fatalf("expected materialized seeded base disk metadata for %s, got %+v", mp, dm)
+		}
+		if _, err := os.Stat(filepath.Join(childOut, filepath.FromSlash(dm.BaseImage))); err != nil {
+			t.Fatalf("seeded base disk missing for %s (%s): %v", mp, dm.BaseImage, err)
+		}
+	}
+	if dm, ok := byMP["/var/lib/untouched"]; !ok || dm.Mode != spec.DataMountEmpty {
+		t.Fatalf("expected untouched /var/lib/untouched to remain empty, got %+v", childRes.Manifest.DataMounts)
+	}
+	if byMP["/var/lib/custom"].ID != "custom" {
+		t.Fatalf("expected custom mount ID preserved, got %q", byMP["/var/lib/custom"].ID)
 	}
 }
 

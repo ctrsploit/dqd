@@ -633,6 +633,7 @@ func ComputeBootModuleClosure(deps map[string][]string, builtins map[string]bool
 
 func inferCapabilities(rel spec.KernelRelease, cfgData []byte, deps map[string][]string, builtins map[string]bool) spec.KernelCapabilities {
 	cfg := parseKernelConfig(cfgData)
+	hasModMetadata := len(deps) > 0 || len(builtins) > 0
 	hasMod := func(name string) bool {
 		norm := normalizeModName(name)
 		if builtins[norm] {
@@ -649,13 +650,33 @@ func inferCapabilities(rel spec.KernelRelease, cfgData []byte, deps map[string][
 		v := cfg[key]
 		return v == "y" || v == "m"
 	}
+	// featureEnabled accepts built-in (=y) unconditionally and modular (=m)
+	// only when the corresponding .ko is present in modules.dep or
+	// modules.builtin. This prevents split-module kernels (such as Ubuntu's
+	// linux-image-virtual where CONFIG_EROFS_FS=m is enabled in the shared
+	// config but erofs.ko lives in uninstalled linux-modules-extra) from
+	// falsely advertising unavailable filesystems. When neither modules.dep
+	// nor modules.builtin is provided, =m still falls back to config-only.
+	featureEnabled := func(cfgKey, modName string) bool {
+		if hasMod(modName) {
+			return true
+		}
+		switch cfg[cfgKey] {
+		case "y":
+			return true
+		case "m":
+			return !hasModMetadata
+		default:
+			return false
+		}
+	}
 
-	erofs := cfgEnabled("CONFIG_EROFS_FS") || hasMod("erofs")
-	squashfs := cfgEnabled("CONFIG_SQUASHFS") || hasMod("squashfs")
+	erofs := featureEnabled("CONFIG_EROFS_FS", "erofs")
+	squashfs := featureEnabled("CONFIG_SQUASHFS", "squashfs")
 	// Mainline overlayfs with workdir= support was merged in Linux 3.18; older
 	// kernels (e.g. 3.2/3.13) lack compatible overlayfs and auto-select single_ext4.
-	overlayfs := rel.AtLeast(3, 18, 0) && (cfgEnabled("CONFIG_OVERLAY_FS") || hasMod("overlay"))
-	ext4 := cfgEnabled("CONFIG_EXT4_FS") || hasMod("ext4")
+	overlayfs := rel.AtLeast(3, 18, 0) && featureEnabled("CONFIG_OVERLAY_FS", "overlay")
+	ext4 := featureEnabled("CONFIG_EXT4_FS", "ext4")
 
 	// Fallback heuristic when kernel config and modules.builtin are both unavailable.
 	if !erofs && !squashfs && !ext4 {
@@ -712,8 +733,8 @@ func inferCapabilities(rel spec.KernelRelease, cfgData []byte, deps map[string][
 		ext4Disable = []string{"orphan_file"}
 	}
 
-	virtioSerial := cfgEnabled("CONFIG_VIRTIO_CONSOLE") || hasMod("virtio_console")
-	virtioVsock := cfgEnabled("CONFIG_VIRTIO_VSOCKETS") || hasMod("vmw_vsock_virtio_transport")
+	virtioSerial := featureEnabled("CONFIG_VIRTIO_CONSOLE", "virtio_console")
+	virtioVsock := featureEnabled("CONFIG_VIRTIO_VSOCKETS", "vmw_vsock_virtio_transport")
 
 	return spec.KernelCapabilities{
 		FS: spec.FSCapabilities{

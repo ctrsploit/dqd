@@ -370,6 +370,8 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 	// before Step 4 builds the rootfs block image.
 	var dataMounts []spec.DataMount
 	parentSeededByMP := make(map[string]spec.DataMount)
+	promotedSeededByMP := make(map[string]bool)
+	canBuildSeeded := disk.HasTool(spec.FormatQCOW2) || disk.HasTool(spec.FormatExt4)
 	if isIncremental {
 		for _, dm := range parentManifest.DataMounts {
 			relMP := strings.TrimPrefix(dm.Mountpoint, "/")
@@ -380,8 +382,16 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 			}
 			if dm.Mode == spec.DataMountEmpty && subtreeHasFiles(tree, relMP) {
 				// Child delta populated files inside a directory that was empty in
-				// parent (e.g. K8s pre-pulled containerd images); drop empty mount
-				// so it can be materialized as a seeded data disk below.
+				// parent (e.g. K8s pre-pulled containerd images or systemd-started
+				// /var/lib/buildkit). Promote in-place to a seeded data disk when
+				// userspace ext4 tooling is available so both built-in and custom
+				// V2_DATA_MOUNTS are preserved; otherwise drop the empty mount so
+				// pre-populated files are not shadowed at runtime.
+				if canBuildSeeded {
+					dm.Mode = spec.DataMountSeeded
+					promotedSeededByMP[dm.Mountpoint] = true
+					dataMounts = append(dataMounts, dm)
+				}
 				continue
 			}
 			dataMounts = append(dataMounts, dm)
@@ -428,6 +438,9 @@ func Build(ctx context.Context, req BuildRequest) (*BuildOutput, error) {
 		// shared-data-bundle, or explicit flags (never downgrade seeded -> empty).
 		explicitMPs := make(map[string]bool)
 		for mp := range parentSeededByMP {
+			explicitMPs[mp] = true
+		}
+		for mp := range promotedSeededByMP {
 			explicitMPs[mp] = true
 		}
 		for mp := range seededSrcByMP {
@@ -712,6 +725,11 @@ func detectRuntimeDataMounts(tree *fsstream.Tree, skipMPs map[string]bool) []spe
 			id:         "containers",
 			mountpoint: "/var/lib/containers",
 			markers:    []string{"usr/bin/podman", "usr/local/bin/podman", "var/lib/containers"},
+		},
+		{
+			id:         "buildkit",
+			mountpoint: "/var/lib/buildkit",
+			markers:    []string{"usr/bin/buildkitd", "usr/local/bin/buildkitd", "var/lib/buildkit"},
 		},
 	}
 

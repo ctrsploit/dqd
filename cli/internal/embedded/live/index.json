@@ -1,5 +1,5 @@
 {
-  "commit": "9c989dedfc2bbee6dc19a8d703ed58a8360a3f06",
+  "commit": "c5a7358b28b83438f0f8d49f0c446a508ded0c92",
   "envs": [
     {
       "path": "bubblewrap/v0.13.1",
@@ -3682,13 +3682,13 @@
       "path": "dqd/v2-builder",
       "has_compose": false,
       "env_image": "dqd-builder",
-      "env_version": "v2.1.1",
+      "env_version": "v2.1.2",
       "ssh_user": "root",
       "ssh_password": "root",
       "project": "v2-builder",
       "skip_ssh_config": true,
       "builder_version": 2,
-      "compose_hash": "sha256:764f93809f987dc5bb1f3bdbfb897ce344b2322d87c12d4e40059097c5f557ad"
+      "compose_hash": "sha256:d6ac7e853501ee72c48ca4cbeeb170831183aa73c85124570e491c5c512f2525"
     },
     {
       "path": "dqd/v2",
