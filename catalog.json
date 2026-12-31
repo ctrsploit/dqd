@@ -9642,9 +9642,9 @@
     {
       "path": "vul/cve-2025-47290-fix",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2025-47290-fix:v0.1.0",
+      "image": "ghcr.io/ctrsploit/cve-2025-47290-fix:v0.2.0",
       "env_image": "cve-2025-47290-fix",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "47291:22"
       ],
@@ -9656,14 +9656,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:52c90b843d752d01af91456df8a0633b92332e2be9cb0489e3de1647249d109b"
+      "builder_version": 2,
+      "compose_hash": "sha256:395dedaeb16aa56ea719d422b9a38507fed5acb6e28d5c1b7595cd8799dc7d40"
     },
     {
       "path": "vul/cve-2025-47290",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2025-47290:v0.1.0",
+      "image": "ghcr.io/ctrsploit/cve-2025-47290:v0.2.0",
       "env_image": "cve-2025-47290",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "47290:22"
       ],
@@ -9675,7 +9676,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:6fe5ad451602fca2878099d34ecaad1786b523ceef46503800815ffc37cf9a2f"
+      "builder_version": 2,
+      "compose_hash": "sha256:6b2be9fa724b78cec996a68467c4ef66be1c6d25bbcbe6b19302472c84f29949"
     },
     {
       "path": "vul/cve-2025-62725",
@@ -9928,9 +9930,9 @@
     {
       "path": "vul/cve-2026-41567-fix",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2026-41567-fix:v0.1.0",
+      "image": "ghcr.io/ctrsploit/cve-2026-41567-fix:v0.2.0",
       "env_image": "cve-2026-41567-fix",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "41569:22"
       ],
@@ -9942,14 +9944,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:49538f22129ca33556a2d6ff0be2e9a82d59c5161ac2a068439cb29cd910d8d3"
+      "builder_version": 2,
+      "compose_hash": "sha256:3e6370f50c249a8837632019de732b0dd5cd3e29bedc0a966158f15748a3be59"
     },
     {
       "path": "vul/cve-2026-41567",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2026-41567:v0.1.0",
+      "image": "ghcr.io/ctrsploit/cve-2026-41567:v0.2.0",
       "env_image": "cve-2026-41567",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "41567:22"
       ],
@@ -9961,14 +9964,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:221547e3e468e997d600149dfc5d1b5603d3265c60f26c58a2152e41c4438dc2"
+      "builder_version": 2,
+      "compose_hash": "sha256:4646528b61f58c7bf299847d38dda888283237b7eb50610d454287f605b8977d"
     },
     {
       "path": "vul/cve-2026-41579-fix",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2026-41579-fix:v0.1.0",
+      "image": "ghcr.io/ctrsploit/cve-2026-41579-fix:v0.2.0",
       "env_image": "cve-2026-41579-fix",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "41580:22"
       ],
@@ -9980,14 +9984,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:7ac3e4e7cf70b7cc9af04a671cfa64bd9b7d17bc2d53af7ea938c13bab2cee37"
+      "builder_version": 2,
+      "compose_hash": "sha256:f86214a03354560525bb8145c94ada580f41f6cab9d16aa9ae42c48fb386a425"
     },
     {
       "path": "vul/cve-2026-41579",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2026-41579:v0.1.0",
+      "image": "ghcr.io/ctrsploit/cve-2026-41579:v0.2.0",
       "env_image": "cve-2026-41579",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "41579:22"
       ],
@@ -9999,7 +10004,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:b062721543e90f50c454ccd4116f9d97530ba047230dda4990a92ab1477e0549"
+      "builder_version": 2,
+      "compose_hash": "sha256:3c6dab7216a6c2cbe5a5b1faf999660e4827ac959fef00893cd1b759ea9b94f2"
     },
     {
       "path": "vul/cve-2026-43284",
@@ -10061,9 +10067,9 @@
     {
       "path": "vul/cve-2026-50195-fix",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2026-50195-fix:v0.1.0",
+      "image": "ghcr.io/ctrsploit/cve-2026-50195-fix:v0.2.0",
       "env_image": "cve-2026-50195-fix",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "50199:22",
         "50200:6443"
@@ -10076,14 +10082,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:7d32e0fbfc4d10fe0bcf2659504795f3428d30bb52f98020ba7a50f817ee9cf5"
+      "builder_version": 2,
+      "compose_hash": "sha256:1e7761c7caa286385978b81f6f962296279f22a45fc68e3d55ff265e0c1149e4"
     },
     {
       "path": "vul/cve-2026-50195",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2026-50195:v0.1.0",
+      "image": "ghcr.io/ctrsploit/cve-2026-50195:v0.2.0",
       "env_image": "cve-2026-50195",
-      "env_version": "v0.1.0",
+      "env_version": "v0.2.0",
       "ports": [
         "50195:22",
         "50196:6443"
@@ -10096,14 +10103,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:cf37213e6ce187a4679a0e17fe71d01b1fa13f83ee5ab281ea951c7a9cb79727"
+      "builder_version": 2,
+      "compose_hash": "sha256:200b3aaee27bca2a92e92e838ef8b32757d4a1ee7f123282d0c50c44e871774d"
     },
     {
       "path": "vul/cve-2026-52910-fix",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2026-52910-fix:v0.1.0",
+      "image": "ghcr.io/ctrsploit/cve-2026-52910-fix:v0.1.1",
       "env_image": "cve-2026-52910-fix",
-      "env_version": "v0.1.0",
+      "env_version": "v0.1.1",
       "ports": [
         "52911:22"
       ],
@@ -10116,14 +10124,14 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:1ebe7229fb856ef9ecf93cf6b5cefec2f6d66bb9cf6cf6eac81c2c2103229a13"
+      "compose_hash": "sha256:f66b1ff49f9d7c6c3dc15f4eb24bb71563d1c5f5506e79c598596bede06d3c7b"
     },
     {
       "path": "vul/cve-2026-52910",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2026-52910:v0.1.0",
+      "image": "ghcr.io/ctrsploit/cve-2026-52910:v0.1.1",
       "env_image": "cve-2026-52910",
-      "env_version": "v0.1.0",
+      "env_version": "v0.1.1",
       "ports": [
         "52910:22"
       ],
@@ -10136,14 +10144,14 @@
         "vm"
       ],
       "builder_version": 2,
-      "compose_hash": "sha256:c3fbb9e068b10367a5c91c0fbfa9c0c71101e90f1961e211cf59783edc605264"
+      "compose_hash": "sha256:04b31874858a25385737dc6be9cc84cc00ebc2a7dba1d37a81c37d24e101c5c4"
     },
     {
       "path": "vul/cve-2026-53488-fix",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2026-53488-fix:v0.1.1",
+      "image": "ghcr.io/ctrsploit/cve-2026-53488-fix:v0.2.0",
       "env_image": "cve-2026-53488-fix",
-      "env_version": "v0.1.1",
+      "env_version": "v0.2.0",
       "ports": [
         "53492:22",
         "53493:6443"
@@ -10156,14 +10164,15 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:6850b7e77b5f2d7f7a4d662c720a45f77d9ac005496052fdd141c68844d94b62"
+      "builder_version": 2,
+      "compose_hash": "sha256:82d636feea22207f9d009c6698fd49844eb7e41ed69e8b651284e416f3c2a472"
     },
     {
       "path": "vul/cve-2026-53488",
       "has_compose": true,
-      "image": "ghcr.io/ctrsploit/cve-2026-53488:v0.1.1",
+      "image": "ghcr.io/ctrsploit/cve-2026-53488:v0.2.0",
       "env_image": "cve-2026-53488",
-      "env_version": "v0.1.1",
+      "env_version": "v0.2.0",
       "ports": [
         "53488:22",
         "53489:6443"
@@ -10176,7 +10185,8 @@
       "services": [
         "vm"
       ],
-      "compose_hash": "sha256:dc3a9dd35f34457b521ea33adb9930d289b262f782a0e0e1dc931c65efccb39f"
+      "builder_version": 2,
+      "compose_hash": "sha256:f6a6fb18b1025faf47c3d1b5fbd64f7f0c0b3af298e8679769941a6dde69ab32"
     },
     {
       "path": "vul/cve-2026-64564-fix",
